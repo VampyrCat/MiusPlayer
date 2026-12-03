@@ -252,7 +252,7 @@ static void install_part_guard(void)
     tried = true;
     bool b26 = IS2026;
     // the 2024 builds: one base load for every physical object; beta26: the soldier's, his carried object's, the vehicle's
-    const size_t loads[3] = { (size_t)BV(0x82090, 0x82020, 0x1057e0, 0x11a5d0), (size_t)BV(NP, NP, 0x104d60, 0x119b50), (size_t)BV(NP, NP, 0x106060, 0x11ae50) };
+    const size_t loads[3] = { (size_t)BV(0x82090, 0x82020, 0x1057e0, 0x123620), (size_t)BV(NP, NP, 0x104d60, 0x122ba0), (size_t)BV(NP, NP, 0x106060, 0x123ea0) };
     void (*const hooks[3])(char *, void *) = { base_load_hook0, base_load_hook1, base_load_hook2 };
     char *load[3] = {};
     int found = 0, wanted = 0;
@@ -538,7 +538,9 @@ static const ViewFields k_view_b26 = { { 0x6e0, 0x6e4, 0x718, 0x71c, 0x720, 0x74
 // Beta 26858192 (2026-11-23): the soldier's fields from about +0x24a0 on are 0x20..0xa0 further on ("is drawn" +0x3058, his
 // number +0x2538), the vehicle's from about +0x28d0 on 0x10..0xa0 ("is drawn" +0x39bd); the vehicle's lists below that, the
 // unit's base, the part list, every record and the loads' code as in 26834468.
-static const ViewFields k_view_b26n = { { 0x6e0, 0x6e4, 0x718, 0x71c, 0x720, 0x744, 0x75c }, { 0x775, 0x779 }, 0x3058, 0x39bd, 0x2538 };
+// Beta 26986554 (2026-11-28; the fourth column since): the soldier's "is drawn" +0x3078, the vehicle's +0x3a5d; his number, the
+// unit's base, the part list, the vehicle's lists and the loads' code (at other places) as in 26858192.
+static const ViewFields k_view_b26n = { { 0x6e0, 0x6e4, 0x718, 0x71c, 0x720, 0x744, 0x75c }, { 0x775, 0x779 }, 0x3078, 0x3a5d, 0x2538 };
 struct Fitted { unsigned short list, count, size, keep; };
 struct TechnLists {
     unsigned short points, points_n, points_room;       // model points, 0x20-byte records, node handle at +0x10

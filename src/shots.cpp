@@ -409,8 +409,8 @@ void shots_install(ObjMan *om)
                                                  0x24, 0x98, 0x48, 0x81, 0xec, 0x68, 0x01, 0x00, 0x00 };
     const unsigned char *dsig = BV(detonate_sig, detonate_sig, detonate_sig26, detonate_sig26), *fsig = BV(flare_sig, flare_sig, flare_sig26, flare_sig26);
     size_t dsig_n = BV(sizeof detonate_sig, sizeof detonate_sig, sizeof detonate_sig26, sizeof detonate_sig26), fsig_n = BV(sizeof flare_sig, sizeof flare_sig, sizeof flare_sig26, sizeof flare_sig26);
-    char *detonate = build_code("adv_physic.codelib", BV(0x9b520, 0x9b4b0, 0x13b170, 0x155770), dsig, dsig_n);
-    char *flare = build_code("adv_game.codelib", BV(0x44c40, 0x44c40, 0x733a0, 0x80210), fsig, fsig_n);
+    char *detonate = build_code("adv_physic.codelib", BV(0x9b520, 0x9b4b0, 0x13b170, 0x15eb60), dsig, dsig_n);
+    char *flare = build_code("adv_game.codelib", BV(0x44c40, 0x44c40, 0x733a0, 0x82ad0), fsig, fsig_n);
     if (g_explode && detonate) g_detonate = (Detonate)install_detour(detonate, dsig_n, detonate_hook);
     if (flare) g_flare = (Flare)install_detour(flare, fsig_n, flare_hook);
     mp_log("shots: %s%s; explosions %s (vehicles blown up by their crews: %s), flares %s; off-map fire goes by the side it is fired for",
@@ -704,9 +704,9 @@ static void test_blowup(ObjMan *om)
     Object **all = all_objects(om, &count);
     for (u32 i = 0; i < count && done < n; i++) {
         Object *o = all[i];
-        if (!readable(o, BF(0x1e60, 0x38ef, 0x397f)) || strncmp(o->full, "i_techn:", 8) || !session_owns(o)) continue;
+        if (!readable(o, BF(0x1e60, 0x38ef, 0x3a1f)) || strncmp(o->full, "i_techn:", 8) || !session_owns(o)) continue;
         char *v = (char *)o;
-        v[BF(0x1e1c, 0x38e0, 0x3970)] = 1;
+        v[BF(0x1e1c, 0x38e0, 0x3a10)] = 1;
         *(u32 *)(v + BF(0x117c, 0x173c, 0x173c)) = 1;
         *(float *)(v + BF(0x1184, 0x1744, 0x1744)) = 1.0f;
         mp_log("test: blowup - the crew of %s will blow it up in 1 s", o->full);

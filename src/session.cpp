@@ -163,7 +163,7 @@ static float g_stat_err_max;
 static u64 g_sim_ms;
 // A soldier (i_human): the vehicle he rides in (0 on foot) and his seat on it (-1 none) - the two fields
 // adv_physic's boarding routine writes (beta16 +0x6f9f0: +0x2388 and +0x1da4; 2026 beta +0xc4cc0: +0x2c10 and +0x2204).
-#define SEAT_VEHICLE BF(0x2388, 0x3110, 0x3198)
+#define SEAT_VEHICLE BF(0x2388, 0x3110, 0x32d8)
 #define SEAT_STATION BF(0x1da4, 0x2568, 0x2588)
 // The units this game had to move furthest from where its own engine had put them (5 s report): which, how
 // often, and - for a soldier - whether he sits on a vehicle here (SEAT_VEHICLE vehicle, SEAT_STATION seat).
@@ -395,7 +395,7 @@ int session_interface_hidden(void)
     if (ok < 0) {
         const unsigned char sig[] = { 0x8b, 0x8b, (unsigned char)(IE_UI_MODE & 0xff), (unsigned char)(IE_UI_MODE >> 8), 0x00, 0x00,
                                       0x85, 0xc9, 0x74, 0x1a, 0x83, 0xe9, 0x01, 0x74, 0x05, 0x83, 0xf9, 0x01 };
-        ok = build_code("adv_interf.codelib", BV(0x3ab00, 0x3aa70, 0x427f0, 0x42ee0), sig, sizeof sig) != 0;
+        ok = build_code("adv_interf.codelib", BV(0x3ab00, 0x3aa70, 0x427f0, 0x42f00), sig, sizeof sig) != 0;
         if (!ok) mp_log("ui: unknown game build - the battle's interface switch is not followed (Ctrl+Backspace hides the player panel by itself)");
     }
     if (!ok || !readable((char *)g_interface + IE_UI_MODE, 4)) return -1;
@@ -1064,7 +1064,8 @@ static void load_battle_description(void)
 // +0x34c90, +0x12f3b0, +0x4ecf0), the list where it was, its records 0x690 bytes (+4 the side as before; the test that
 // picks A or B +0x618 -> +0x660); the step calls the same four (and the same two others) in the same order. Beta 26858192
 // (2026-11-23): +0x143930 (+0x59b40, +0x38f00, +0x144b40, +0x576c0), the list, its 0x690-byte records and the A-or-B test
-// as in 26834468; the step calls the four in the same order (its timing and log lines are back).
+// as in 26834468; the step calls the four in the same order (its timing and log lines are back). Beta 26986554: +0x1469a0
+// (+0x5bea0, +0x3ae20, +0x147bb0, +0x59a20), the five byte for byte as in 26858192, the list and records the same.
 #define AIC_GROUPS BF(0x398, 0x4e0, 0x4e0)
 #define AIC_GROUP_COUNT BF(0x3a4, 0x4ec, 0x4ec)
 #define AIC_GROUP_SIZE BF(0x630, 0x690, 0x690)
@@ -1134,10 +1135,10 @@ static bool install_own_side_filter(HMODULE m)
     (void)m;
     const char *ag = "adv_game.codelib";
     bool b26 = IS2026, b26n = g_bi == BUILD_BETA26N;
-    char *fa = build_code(ag, BV(0xbbe20, 0xbbe20, 0x12f3b0, 0x144b40), b26 ? a_b26 : a_old, b26 ? sizeof a_b26 : sizeof a_old);
-    char *fb = build_code(ag, BV(0x35be0, 0x35be0, 0x4ecf0, 0x576c0), b, sizeof b);
-    char *fe = build_code(ag, BV(0x2a670, 0x2a670, 0x34c90, 0x38f00), b26n ? e_b26n : b26 ? e_b26 : e_old, b26n ? sizeof e_b26n : b26 ? sizeof e_b26 : sizeof e_old);
-    char *fh = build_code(ag, BV(0x37db0, 0x37db0, 0x51110, 0x59b40), b26n ? h_b26n : h, b26n ? sizeof h_b26n : sizeof h);
+    char *fa = build_code(ag, BV(0xbbe20, 0xbbe20, 0x12f3b0, 0x147bb0), b26 ? a_b26 : a_old, b26 ? sizeof a_b26 : sizeof a_old);
+    char *fb = build_code(ag, BV(0x35be0, 0x35be0, 0x4ecf0, 0x59a20), b, sizeof b);
+    char *fe = build_code(ag, BV(0x2a670, 0x2a670, 0x34c90, 0x3ae20), b26n ? e_b26n : b26 ? e_b26 : e_old, b26n ? sizeof e_b26n : b26 ? sizeof e_b26 : sizeof e_old);
+    char *fh = build_code(ag, BV(0x37db0, 0x37db0, 0x51110, 0x5bea0), b26n ? h_b26n : h, b26n ? sizeof h_b26n : sizeof h);
     if (!fa || !fb || !fe || !fh) {
         done = 0;
         return false;
@@ -1193,8 +1194,8 @@ static void update_ai_commander(ObjMan *om)
     if (state == (int)off) return;
     char *m = build_module("adv_game.codelib");
     if (!m) return;
-    unsigned char *fn = (unsigned char *)m + BV(0xbec30, 0xbec30, 0x12e190, 0x143930);
-    if (!BV(0xbec30, 0xbec30, 0x12e190, 0x143930) || !readable(fn, 1 + sig_n) || (*fn != on && *fn != 0xc3) || memcmp(fn + 1, sig, sig_n)) {
+    unsigned char *fn = (unsigned char *)m + BV(0xbec30, 0xbec30, 0x12e190, 0x1469a0);
+    if (!BV(0xbec30, 0xbec30, 0x12e190, 0x1469a0) || !readable(fn, 1 + sig_n) || (*fn != on && *fn != 0xc3) || memcmp(fn + 1, sig, sig_n)) {
         state = 2;
         mp_log("net: unknown game build, the AI commander stays active");
         return;
@@ -1938,11 +1939,12 @@ static bool g_scouted;            // the other player's map: his own scouting ha
 // every build). Its fields from +0x1200 on are 0x10 further on in the 2026 beta, and from +0x1260 on 0x14
 // (the mode switch adv_opgame+0xac7a0 writes +0x1210; the scouting pass +0x35540 tests +0x1268 against 0x11;
 // the next-turn control +0x370a0 tests +0x1274 against 2 - each where the 2024 builds' routines have +0x1200,
-// +0x1258, +0x1260). The operation at +0x1d8 stays.
-#define OPC_MODE BF(0x1200, 0x1210, 0x1210)         // the operational map's view, 0-3; 4 in the menus
-#define OPC_SCREEN BF(0x1258, 0x1268, 0x1268)       // the menu screen: 0 main menu, 2 operations, 0x11 skirmish
-#define OPC_STAGE BF(0x1260, 0x1274, 0x1274)        // the turn's stage: 2 while its battles are fought
-#define OPC_QUICK_DATA BF(0x1360, 0x13e0, 0x13e0)   // a quick battle's operation data, inside the controller (screen 0x11)
+// +0x1258, +0x1260). The operation at +0x1d8 stays. Beta 26986554: 0x70 further on again (+0x1280, +0x12d8, +0x12e4, the
+// quick battle's data +0x1450; the mode switch +0xb4560, the scouting pass +0x35cf0, the next-turn control +0x37850).
+#define OPC_MODE BF(0x1200, 0x1210, 0x1280)         // the operational map's view, 0-3; 4 in the menus
+#define OPC_SCREEN BF(0x1258, 0x1268, 0x12d8)       // the menu screen: 0 main menu, 2 operations, 0x11 skirmish
+#define OPC_STAGE BF(0x1260, 0x1274, 0x12e4)        // the turn's stage: 2 while its battles are fought
+#define OPC_QUICK_DATA BF(0x1360, 0x13e0, 0x1450)   // a quick battle's operation data, inside the controller (screen 0x11)
 static void *menu_controller_of(ObjMan *om)
 {
     Object *og = engine_find(om, "i_opgame", "opgame");
@@ -1980,14 +1982,20 @@ bool session_on_op_map(ObjMan *om) { return operation_on_screen(om) != 0; }
 // 0x700-byte records, +0x354 what is known, +0x350 turn flags, +0x684 uid; +0 / +8 where they were.)
 // (2026 beta: the pass is at the same address and reads the operation the same way - the data, its groups and
 // their fields where they were - but for the controller's screen number and quick-battle data, OPC_*.)
-#define BG_SIZE  BF(0x6f0, 0x700, 0x700)       // a battle group record
+#define BG_SIZE  BF(0x6f0, 0x700, 0x710)       // a battle group record
 #define BG_SEEN  BF(0x344, 0x354, 0x354)       // what is known of the group (bit 0 seen now, bit 1 identified)
 #define BG_FLAGS BF(0x340, 0x350, 0x350)       // its turn flags
 #define BG_UID   BF(0x674, 0x684, 0x684)       // its uid
+// An operation's data: records at op +0x28 (the operation's own at index op +0x18), with the pointer to its spec (the
+// operation's side at spec +0x308). Beta 26986554: the records are 0x760 bytes, the spec pointer +0x640 (the scouting pass
+// +0x35cf0 reads it there); the battle groups +200 / +0xd4 (now 0x710-byte records, +0x350 / +0x354 / +0x684 where they
+// were) and the turn phase +0x238 / +0x2b4 where they were.
+#define OP_DATA_SIZE BF(0x710, 0x710, 0x760)
+#define OP_DATA_SPEC BF(0x5f0, 0x5f0, 0x640)
 static char *operation_data(char *op)
 {
     if (!readable(op, 0x100)) return 0;
-    if (!op[0xa8]) return *(char **)(op + 0x28) + (size_t)*(u32 *)(op + 0x18) * 0x710;
+    if (!op[0xa8]) return *(char **)(op + 0x28) + (size_t)*(u32 *)(op + 0x18) * OP_DATA_SIZE;
     char *ctl = *(char **)(op + 0x20);
     return readable(ctl, 0x1400) ? ctl + (*(int *)(ctl + OPC_SCREEN) != 0x11 ? 0x240 : OPC_QUICK_DATA) : 0;
 }
@@ -1997,13 +2005,13 @@ static void joiner_scouting(ObjMan *om)
     static const unsigned char sig_old[] = { 0x40, 0x53, 0x55, 0x56, 0x41, 0x55, 0x41, 0x56, 0x48, 0x81, 0xec, 0x80, 0x00, 0x00, 0x00, 0x48, 0x8b, 0x91, 0xd8, 0x01, 0x00, 0x00 };
     static const unsigned char sig_b26[] = { 0x40, 0x53, 0x55, 0x56, 0x41, 0x55, 0x41, 0x57, 0x48, 0x81, 0xec, 0x90, 0x00, 0x00, 0x00, 0x48, 0x8b, 0x91, 0xd8, 0x01, 0x00, 0x00 };
     const unsigned char *sig = IS2026 ? sig_b26 : sig_old;
-    char *pass = build_code("adv_opgame.codelib", BV(0x35540, 0x353e0, 0x35860, 0x35920), sig, sizeof sig_old);
+    char *pass = build_code("adv_opgame.codelib", BV(0x35540, 0x353e0, 0x35860, 0x35cf0), sig, sizeof sig_old);
     char *c = (char *)menu_controller_of(om), *op = (char *)operation_on_screen(om);
     if (!pass || !c || !op) { mp_log("map: unknown game build, scouting not worked out for this side"); return; }
     char *data = operation_data(op);
-    char *spec = readable(data, 0x600) ? *(char **)(data + 0x5f0) : 0;
-    char *groups = readable(data, 0x600) ? *(char **)(data + 200) : 0;
-    u32 n = readable(data, 0x600) ? *(u32 *)(data + 0xd4) : 0;
+    char *spec = readable(data, OP_DATA_SPEC + 0x10) ? *(char **)(data + OP_DATA_SPEC) : 0;
+    char *groups = readable(data, OP_DATA_SPEC + 0x10) ? *(char **)(data + 200) : 0;
+    u32 n = readable(data, OP_DATA_SPEC + 0x10) ? *(u32 *)(data + 0xd4) : 0;
     if (!readable(spec, 0x310) || !groups || !n || !readable(groups, (size_t)n * BG_SIZE)) { mp_log("map: the operation's groups were not found, scouting not worked out"); return; }
     u32 op_side = *(u32 *)(spec + 0x308), mine = 0;
     for (u32 i = 0; i < n && !mine; i++) if (*(u32 *)(groups + (size_t)i * BG_SIZE + 8) == image::k_user) mine = *(u32 *)(groups + (size_t)i * BG_SIZE);
@@ -2057,7 +2065,7 @@ static bool save_operation(ObjMan *om, std::vector<unsigned char> &out, char *fi
     const unsigned char *sig = IS2026 ? sig_b26 : sig_old;
     void *op = operation_on_screen(om);
     if (!op) return false;
-    char *save = build_code("adv_opgame.codelib", BV(0xd6660, 0xd6080, 0x100a40, 0x10b310), sig, sizeof sig_old);
+    char *save = build_code("adv_opgame.codelib", BV(0xd6660, 0xd6080, 0x100a40, 0x10d600), sig, sizeof sig_old);
     if (!save) { mp_log("map: unknown game build, the operation cannot be saved from here"); return false; }
     FILETIME before;
     GetSystemTimeAsFileTime(&before);
@@ -2336,9 +2344,9 @@ static void ability_pass_hook(void *ctrl)
 {
     g_ability_pass(ctrl);
     char *data = readable(ctrl, 0x200) ? operation_data(*(char **)((char *)ctrl + 0x1d8)) : 0;
-    char *spec = readable(data, 0x600) ? *(char **)(data + 0x5f0) : 0;
-    char *groups = readable(data, 0x600) ? *(char **)(data + 200) : 0;
-    u32 n = readable(data, 0x600) ? *(u32 *)(data + 0xd4) : 0;
+    char *spec = readable(data, OP_DATA_SPEC + 0x10) ? *(char **)(data + OP_DATA_SPEC) : 0;
+    char *groups = readable(data, OP_DATA_SPEC + 0x10) ? *(char **)(data + 200) : 0;
+    u32 n = readable(data, OP_DATA_SPEC + 0x10) ? *(u32 *)(data + 0xd4) : 0;
     if (!readable(spec, 0x310) || !groups || !n || n > 4096 || !readable(groups, (size_t)n * BG_SIZE)) return;
     u32 host = *(u32 *)(spec + 0x308), found = 0, flagged = 0;
     char path[MAX_PATH];
@@ -2412,19 +2420,23 @@ static void install_map_detours(void)
     size_t worker_n = b26 ? sizeof worker_b26 : sizeof worker_old;
     const unsigned char *sig = BV(sig_old, sig_pub, sig_old, sig_old);
     size_t sig_n = BV(sizeof sig_old, sizeof sig_pub, sizeof sig_old, sizeof sig_old);
-    char *control = build_code("adv_opgame.codelib", BV(0x36b40, 0x369e0, 0x373c0, 0x37480), sig, sig_n);
+    char *control = build_code("adv_opgame.codelib", BV(0x36b40, 0x369e0, 0x373c0, 0x37850), sig, sig_n);
     if (!control) { mp_log("map: unknown game build, ending the turn is not coordinated between the players"); return; }
     g_next_turn = (NextTurn)install_detour(control, sig_n, next_turn_hook);
-    if (char *worker = host ? build_code("adv_opgame.codelib", BV(0x76810, 0x76510, 0x88000, 0x8ab10), worker_sig, worker_n) : 0)
+    if (char *worker = host ? build_code("adv_opgame.codelib", BV(0x76810, 0x76510, 0x88000, 0x8b730), worker_sig, worker_n) : 0)
         g_turn_worker = (TurnWorker)install_detour(worker, worker_n, turn_worker_hook);
     static const unsigned char pass_old[] = { 0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xec, 0x30, 0x48, 0x8b, 0xe9 };
     static const unsigned char pass_b26[] = { 0x40, 0x53, 0x55, 0x56, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xec, 0x30, 0x48, 0x8b, 0xe9, 0x4c, 0x89, 0x64, 0x24, 0x70 };
     // (beta 26858192 +0x47540: mov rax,rsp; push rbx/rbp/rsi/r14; sub rsp,68h; mov [rax+18h],r12 - 16 bytes; the same pass,
     //  called by the turn's routine +0x8bb90; its first part, which clears the 0x2000 marks, is a routine of its own +0x47200)
-    static const unsigned char pass_b26n[] = { 0x48, 0x8b, 0xc4, 0x53, 0x55, 0x56, 0x41, 0x56, 0x48, 0x83, 0xec, 0x68, 0x4c, 0x89, 0x60, 0x18 };
+    // (beta 26986554 +0x47a80: mov rax,rsp; push rbx/rbp/rdi/r13/r14; sub rsp,60h; mov rdi,rcx; mov [rax+18h],r12 - 21 bytes;
+    //  the same pass and argument, called by the turn's routine +0x8c7b0, the marks cleared by +0x476e0, intelligence +0x4c4f0
+    //  marks +0x350 | 0x2000 as before; new: it zeroes a counter of its own and names platoons off the map for the aviation)
+    static const unsigned char pass_b26n[] = { 0x48, 0x8b, 0xc4, 0x53, 0x55, 0x57, 0x41, 0x55, 0x41, 0x56, 0x48, 0x83, 0xec, 0x60, 0x48, 0x8b, 0xf9,
+                                               0x4c, 0x89, 0x60, 0x18 };
     const unsigned char *pass_sig = g_bi == BUILD_BETA26N ? pass_b26n : b26 ? pass_b26 : pass_old;
     size_t pass_n = g_bi == BUILD_BETA26N ? sizeof pass_b26n : b26 ? sizeof pass_b26 : sizeof pass_old;
-    if (char *pass = host ? build_code("adv_opgame.codelib", BV(0x44120, 0x43f50, 0x46e70, 0x47540), pass_sig, pass_n) : 0)
+    if (char *pass = host ? build_code("adv_opgame.codelib", BV(0x44120, 0x43f50, 0x46e70, 0x47a80), pass_sig, pass_n) : 0)
         g_ability_pass = (AbilityPass)install_detour(pass, pass_n, ability_pass_hook);
     else if (host) mp_log("map: unknown game build, what the other player's intelligence finds out is not kept for him");
     if (g_map_mode) mp_log("map: this player's side of the operational map; the turn ends when both players have pressed next turn");
@@ -2439,7 +2451,7 @@ static void end_turn_here(ObjMan *om)
     bool b26 = IS2026;
     void *c = menu_controller_of(om);
     // (with the worker detoured its first bytes are our jump; they were checked when the detour went in)
-    char *worker = g_turn_worker ? 0 : build_code("adv_opgame.codelib", BV(0x76810, 0x76510, 0x88000, 0x8ab10), b26 ? sig_b26 : sig_old,
+    char *worker = g_turn_worker ? 0 : build_code("adv_opgame.codelib", BV(0x76810, 0x76510, 0x88000, 0x8b730), b26 ? sig_b26 : sig_old,
                                                   b26 ? sizeof sig_b26 : sizeof sig_old);
     if (!c || !operation_on_screen(om) || (!g_turn_worker && !worker)) {
         mp_log("map: the turn could not be ended from here");
@@ -2511,7 +2523,7 @@ static void test_map_view(ObjMan *om)
     int view = g_map_view_asked;
     g_map_view_asked = -1;
     bool pub = g_bi == BUILD_PUBLIC;
-    char *fn = build_code("adv_opgame.codelib", BV(0x9a1c0, 0x99e90, 0xafae0, 0xb30a0), pub ? sig_pub : sig, pub ? sizeof sig_pub : sizeof sig);
+    char *fn = build_code("adv_opgame.codelib", BV(0x9a1c0, 0x99e90, 0xafae0, 0xb4560), pub ? sig_pub : sig, pub ? sizeof sig_pub : sizeof sig);
     char *c = (char *)menu_controller_of(om);
     if (!fn || !c || !operation_on_screen(om) || view < 0 || view > 3) {
         mp_log("test: mapview - not here (%s)", !fn ? "unknown game build" : "no operation on screen");
@@ -3592,7 +3604,7 @@ static void box_result_hook(Object *ui, int result, u64 c, u64 d)
 void session_game_menu(ObjMan *om, bool show)
 {
     static const unsigned char sig[] = { 0x48, 0x89, 0x5c, 0x24, 0x08, 0x56, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b, 0x01, 0x0f, 0xb6, 0xf2 };
-    char *fn = build_code("adv_interf.codelib", BV(0x228c0, 0x228c0, 0x27e30, 0x283f0), sig, sizeof sig);
+    char *fn = build_code("adv_interf.codelib", BV(0x228c0, 0x228c0, 0x27e30, 0x28410), sig, sizeof sig);
     Object *ui = engine_find(om, "i_intereff", "intereff");
     if (!fn || !ui || !g_tactical || (*((char *)ui + IE_MENU_OPEN) != 0) == show) return;
     ((void (*)(Object *, char))fn)(ui, show);
@@ -3756,8 +3768,8 @@ static void set_pause_hook(char *ct, unsigned char paused)
 {
     if (!shared_clock()) { g_set_pause(ct, follows_host_clock() ? g_host_paused : paused); return; }
     void *ret = _ReturnAddress();
-    bool nobodys = g_stepping_phase || called_from(ret, BV(0x229c0, 0x229c0, 0x27f30, 0x284f0), BV(0x22bb0, 0x22bb0, 0x28120, 0x286e0)) ||
-                   called_from(ret, BV(0x19d00, 0x19d00, 0x1f0d0, 0x1f5e0), BV(0x19fb0, 0x19fb0, 0x1f3a0, 0x1f8b0));
+    bool nobodys = g_stepping_phase || called_from(ret, BV(0x229c0, 0x229c0, 0x27f30, 0x28510), BV(0x22bb0, 0x22bb0, 0x28120, 0x28700)) ||
+                   called_from(ret, BV(0x19d00, 0x19d00, 0x1f0d0, 0x1f600), BV(0x19fb0, 0x19fb0, 0x1f3a0, 0x1f8d0));
     if (!nobodys && (paused != 0) != g_my_pause) {
         g_my_pause = paused != 0;
         mp_log("clock: this player %s", g_my_pause ? "asks for a pause" : "no longer asks for a pause");
@@ -3767,7 +3779,7 @@ static void set_pause_hook(char *ct, unsigned char paused)
 
 static unsigned char get_pause_hook(char *ct)
 {
-    if (shared_clock() && !g_stepping_phase && called_from(_ReturnAddress(), BV(0x3b3b0, 0x3b320, 0x43070, 0x43760), BV(0x3ba00, 0x3b960, 0x436c0, 0x43db0)))
+    if (shared_clock() && !g_stepping_phase && called_from(_ReturnAddress(), BV(0x3b3b0, 0x3b320, 0x43070, 0x43780), BV(0x3ba00, 0x3b960, 0x436c0, 0x43dd0)))
         return g_my_pause;
     return g_get_pause(ct);
 }
@@ -4051,11 +4063,11 @@ static void install_detours(void)
     const unsigned char *timer_s = b26 ? timer_b26 : timer_sig, *select_s = b26 ? select_b26 : select_sig;
     size_t start_n = b26 ? sizeof start_b26 : sizeof start_sig, input_n = b26 ? sizeof input_b26 : sizeof input_old, box_n = b26n ? sizeof box_b26n : b26 ? sizeof box_b26 : sizeof box_sig;
     size_t timer_n = b26 ? sizeof timer_b26 : sizeof timer_sig, select_n = b26 ? sizeof select_b26 : sizeof select_sig;
-    char *start = build_code(ai, BV(0x3b3b0, 0x3b320, 0x43070, 0x43760), start_s, start_n);
-    char *input = build_code(ai, BV(0x3b4f0, 0x3b460, 0x431b0, 0x438a0), input_s, input_n);
-    char *box = build_code(ai, BV(0x41700, 0x41630, 0x4ab70, 0x542c0), box_s, box_n);
+    char *start = build_code(ai, BV(0x3b3b0, 0x3b320, 0x43070, 0x43780), start_s, start_n);
+    char *input = build_code(ai, BV(0x3b4f0, 0x3b460, 0x431b0, 0x438c0), input_s, input_n);
+    char *box = build_code(ai, BV(0x41700, 0x41630, 0x4ab70, 0x542e0), box_s, box_n);
     char *timer = build_code("base_main.codelib", BV(0x4200, 0x4200, 0x8e10, 0x9800), timer_s, timer_n);
-    char *select = build_code(ai, BV(0x57470, 0x57310, 0x63220, 0x6d130), select_s, select_n);
+    char *select = build_code(ai, BV(0x57470, 0x57310, 0x63220, 0x6d150), select_s, select_n);
     // all three or none: a half-gated Start button would let one player skip the other
     if (start && input && box) {
         g_input_action = (InputAction)install_detour(input, input_n, input_action_hook);

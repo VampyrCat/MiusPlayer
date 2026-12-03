@@ -68,7 +68,7 @@ enum { O_SETTINGS = 1, O_QUEUE = 2, O_REVERSE = 4 };
 #define ORD_VT_COMMANDED  BF(0x550, 0x558, 0x558)
 // soldier (adv_physic): the vehicle he sits in (0 on foot), his station in it (-1 none) - as the soldier's slot 182
 // (+0x62730) returns them, beta26 slot 184 (+0xa9130)
-#define ORD_HUMAN_VEHICLE BF(0x2388, 0x3110, 0x3198)
+#define ORD_HUMAN_VEHICLE BF(0x2388, 0x3110, 0x32d8)
 #define ORD_HUMAN_STATION BF(0x1da4, 0x2568, 0x2588)
 
 static const char *const k_kinds[] = {
@@ -92,7 +92,7 @@ struct Incoming { ShotRec head; std::vector<u64> keys; u32 want; };
 // slot, pos = the point, launch +0 the vector, +16 the angle, +20 the tag, +72 the first unit numbers as in kind 11
 // (more in kind 12 records); the host makes the same call for those of the units that are the joining player's.
 enum { AIM_ORDER = 15, AIM_FIRST = 21, AIM_SLOTS = 4 };
-#define FORMATION_VT BV(0x12f930, 0x12f930, 0x1e1808, 0x20f528)          // i_formation's vtable (adv_game)
+#define FORMATION_VT BV(0x12f930, 0x12f930, 0x1e1808, 0x2143e8)          // i_formation's vtable (adv_game)
 typedef u64 (*AimSector)(char *, const float *, float, EngList *);
 typedef u64 (*AimClear)(char *, EngList *);
 typedef void (*AimGround)(char *, const float *, const float *, EngList *, int);
@@ -283,7 +283,7 @@ static void install_aim_hooks(char *ag)
 {
     static const size_t old[AIM_SLOTS] = { 0xcd6a0, 0xcd850, 0xcd920, 0xcdaf0 };
     static const size_t b26[AIM_SLOTS] = { 0x156370, 0x156530, 0x156610, 0x1567f0 };
-    static const size_t b26n[AIM_SLOTS] = { 0x173bb0, 0x173d70, 0x173e50, 0x174030 };     // (beta 26858192, identical code)
+    static const size_t b26n[AIM_SLOTS] = { 0x177c90, 0x177e50, 0x177f30, 0x178110 };     // (beta 26986554, identical code)
     void *hooks[AIM_SLOTS] = { (void *)aim21_hook, (void *)aim22_hook, (void *)aim23_hook, (void *)aim24_hook };
     void **vt = (void **)(ag + FORMATION_VT);
     for (int i = 0; i < AIM_SLOTS; i++)
@@ -305,6 +305,10 @@ void orders_install(ObjMan *om)
     // the 2026-11-14 beta (+0x1618f0): mov rax,rsp; mov [rax+20h],r9; mov [rax+18h],r8; mov [rax+10h],rdx; mov [rax+8],rcx; push rbp
     static const unsigned char sig26[] = { 0x48, 0x8b, 0xc4, 0x4c, 0x89, 0x48, 0x20, 0x4c, 0x89, 0x40, 0x18, 0x48, 0x89, 0x50, 0x10,
                                            0x48, 0x89, 0x48, 0x08, 0x55 };
+    // beta 26986554 (+0x183240): r8 is no longer spilled - mov rax,rsp; mov [rax+20h],r9; mov [rax+10h],rdx; mov [rax+8],rcx;
+    // push rbp/rbx/rsi/rdi/r12 (21 bytes, copied); the same six arguments
+    static const unsigned char sig26n[] = { 0x48, 0x8b, 0xc4, 0x4c, 0x89, 0x48, 0x20, 0x48, 0x89, 0x50, 0x10, 0x48, 0x89, 0x48, 0x08,
+                                            0x55, 0x53, 0x56, 0x57, 0x41, 0x54 };
     if (g_installed) return;
     char *ag = build_module("adv_game.codelib"), *ai = build_module("adv_interf.codelib");
     if (!ag || !ai) return;
@@ -316,9 +320,9 @@ void orders_install(ObjMan *om)
     g_interf_base = (size_t)ai;
     g_interf_size = nt->OptionalHeader.SizeOfImage;
     // i_formation slot 16 (beta26 +0x144d10: the same first bytes)
-    const unsigned char *osig = BV(sig, sig, sig26, sig26);
-    size_t osig_n = BV(sizeof sig, sizeof sig, sizeof sig26, sizeof sig26);
-    char *fn = build_code("adv_game.codelib", BV(0xd3910, 0xd3910, 0x160f40, 0x17f160), osig, osig_n);
+    const unsigned char *osig = BV(sig, sig, sig26, sig26n);
+    size_t osig_n = BV(sizeof sig, sizeof sig, sizeof sig26, sizeof sig26n);
+    char *fn = build_code("adv_game.codelib", BV(0xd3910, 0xd3910, 0x160f40, 0x183240), osig, osig_n);
     if (!fn) { mp_log("orders: unknown game build - the joining player's orders cannot reach the host"); return; }
     g_issue = (Issue)install_detour(fn, osig_n, issue_hook);
     mp_log("orders: %s%s", g_issue ? "the order call is hooked - a joining player's orders are carried out by the host's game" : "could not be hooked",

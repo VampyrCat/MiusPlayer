@@ -2,6 +2,14 @@
 
 Every release of MiusPlayer. Both players need the same network version; the launcher keeps the mod up to date.
 
+## 2.8.8 - 2026-12-03 (network 31)
+- Steam's new beta (public_beta-26986554, on the beta branch since 2026-11-28) is supported. It takes the place of
+  the beta of 2026-11-23 (26858192), which Steam no longer serves. Steam's default branch (26834468) and the two 2024
+  builds are as they were. The launcher recognises the new beta and installs the mod there.
+- Nothing changes on the wire (network 31): players of 2.8.5 to 2.8.8 can play together, each on the build his game
+  has.
+- Not tested in a game on the new beta before release.
+
 ## 2.8.7 - 2026-11-24 (network 31)
 - Steam's new beta (public_beta-26858192, on the beta branch since 2026-11-23) is supported. Steam made the build of
   2026-11-21 (26834468) its default branch on 2026-11-22, so both are supported now: the mod knows four builds - the

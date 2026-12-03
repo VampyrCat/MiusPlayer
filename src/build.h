@@ -9,7 +9,7 @@
 //   BUILD_BETA16  public_beta-16070931  Steam's beta branch of October 2024 - the modding copy
 //   BUILD_PUBLIC  public-15814271       Steam's default branch (September 2024)
 //   BUILD_BETA26  public_beta-26834468  Steam's beta branch of 2026-11-21 - its DEFAULT branch since 2026-11-22
-//   BUILD_BETA26N public_beta-26858192  Steam's beta branch of 2026-11-23
+//   BUILD_BETA26N public_beta-26986554  Steam's beta branch of 2026-11-28 (26858192 of 2026-11-23 before it)
 //
 // The two 2024 builds lay out every object alike; only the code of six modules moved (adv_opgame, adv_interf,
 // adv_physic, basic_game, adv_qbattle, one call in basic_physic). The 2026 beta rebuilt everything: fields,
@@ -42,6 +42,8 @@
 // On 2026-11-22 Steam made 26834468 its default branch and on 11-23 put 26858192 on the beta branch: both are served,
 // so from 2026-11-24 the module knows four builds. BUILD_BETA26N is 26858192: the fourth value of BV and the third of
 // BF (ops\ports.md, "26858192"). IS2026 is either 2026 build - what the source did "on the 2026 beta" it does on both.
+// On 2026-11-28 Steam put 26986554 on the beta branch (26858192 no longer served): BUILD_BETA26N moved on to it, its
+// column filled from 26986554 (ops\port_26986554_A.md / _B.md / _C.md); the other three columns as they were.
 #pragma once
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -59,7 +61,7 @@ bool build_known(void);
 #define BV(beta16, pub, beta26, beta26n) (g_bi == BUILD_BETA26N ? (beta26n) : g_bi == BUILD_BETA26 ? (beta26) : g_bi == BUILD_PUBLIC ? (pub) : (beta16))
 // Object fields, record sizes and vtable slots: the same in both 2024 builds.
 #define BF(old, beta26, beta26n) BV(old, old, beta26, beta26n)
-// Either 2026 build (26834468, 26858192): the 2026 layout, routines and renderer.
+// Either 2026 build (26834468, 26986554): the 2026 layout, routines and renderer.
 #define IS2026 (g_bi >= BUILD_BETA26)
 // Not found in that build: what needs it stays off there.
 #define NP 0

@@ -219,12 +219,12 @@ static void install(ObjMan *om)
     // the setters' slots and addresses (adv_game is the same code in both 2024 builds); beta26 read in IDA
     static const unsigned rva_old[] = { 0xa4040, 0xa1350, 0xa13b0, 0xa4ec0, 0xa4ff0, 0xa13d0, 0xa5030, 0xa1420, 0xa1440, 0xa1460, 0xa14c0 };
     static const unsigned rva_26[] = { 0x100a10, 0xfd4e0, 0xfd540, 0x102af0, 0x102c30, 0xfd560, 0x102c70, 0xfd5b0, 0xfd5d0, 0xfd5f0, 0xfd650 };
-    // (beta 26858192: the same eleven setters, identical code, at the same slots; the records and the manager as before)
-    static const unsigned rva_26n[] = { 0x114200, 0x110c10, 0x110c70, 0x116300, 0x116440, 0x110c90, 0x116480, 0x110ce0, 0x110d00, 0x110d20, 0x110d80 };
+    // (beta 26986554: the same eleven setters, identical code, at the same slots; the records and the manager as before)
+    static const unsigned rva_26n[] = { 0x116b30, 0x113540, 0x1135a0, 0x118c30, 0x118d70, 0x1135c0, 0x118db0, 0x113610, 0x113630, 0x113650, 0x1136b0 };
     static const int slot_old[] = { 4, 8, 10, 11, 12, 13, 14, 16, 20, 21, 26 }, slot_26[] = { 4, 8, 10, 11, 12, 13, 14, 16, 21, 22, 27 };
     const unsigned *rva = BV(rva_old, rva_old, rva_26, rva_26n);
     const int *slot = BV(slot_old, slot_old, slot_26, slot_26);
-    bool known = mgr && m && (char *)mgr->vtbl == m + BV(0x12f128, 0x12f128, 0x1dfee8, 0x209010);
+    bool known = mgr && m && (char *)mgr->vtbl == m + BV(0x12f128, 0x12f128, 0x1dfee8, 0x20d7c0);
     for (int i = 0; known && i < _countof(slot_old); i++) known = (char *)mgr->vtbl[slot[i]] == m + rva[i];
     if (!known) { mp_log("anim: unknown game build, each game animates every soldier for itself"); return; }
     void **vt = mgr->vtbl;

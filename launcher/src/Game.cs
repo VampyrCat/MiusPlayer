@@ -175,7 +175,7 @@ namespace MiusPlayer
             // 0x6aee3958 / 0x6aee394a)
             new KnownBuild("public_beta-26834468", "Steam default branch", 0x6b01a91e, 0x6b01a90b),
             // Steam's beta branch since 2026-11-23 03:33
-            new KnownBuild("public_beta-26858192", "Steam beta branch", 0x6b03951a, 0x6b039504),
+            new KnownBuild("public_beta-26986554", "Steam beta branch", 0x6b0a2195, 0x6b0a2168),
         };
 
         public static KnownBuild Find(uint shell, uint main)

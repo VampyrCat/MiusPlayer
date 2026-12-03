@@ -63,9 +63,9 @@ enum { MAX_TRK = 8, MOD_SIZE = 0x78, MOD_DAMAGE = 0x5c, SEC_SIZE = 0x24, SEC_LEF
 // the vehicle's fields (above); NP: not in that build
 #define V_MODULES BF(0x1138, 0x16f8, 0x16f8)
 #define V_TRACKS BF(0x1200, 0x17c0, 0x17c0)
-#define V_SECOND BF(0x1db8, 0x3860, 0x38f0)
+#define V_SECOND BF(0x1db8, 0x3860, 0x3990)
 #define V_BUTTONED BF(0xd0b, 0xd7b, 0xd7b)
-#define V_END BF(0x1e40, 0x390c, 0x399c)               // (all of them lie below this)
+#define V_END BF(0x1e40, 0x390c, 0x3a3c)               // (all of them lie below this)
 
 static bool on(void)
 {
@@ -124,13 +124,13 @@ static bool track_list(char *v, char **recs, u32 *count)
 // no track itself and makes the host's breaks through the same function at the same wheel; it takes the host's repair
 // progress every step, so that its own step repairs the track when the host's does; a track the host has whole again
 // that is still broken here is repaired with the step's own writes.
-#define TRK_BREAK      BV(0x34270, 0x34270, 0x53790, 0x5afb0)
-#define LINK_MGR       BV(0xd9d20, 0xd9d20, 0x1c3a08, 0x1ef9e8)
+#define TRK_BREAK      BV(0x34270, 0x34270, 0x53790, 0x5e220)
+#define LINK_MGR       BV(0xd9d20, 0xd9d20, 0x1c3a08, 0x1fcf08)
 #define TRK_WHEELS     BF(0x200, 0x350, 0x350)    // the track's wheels: 16-byte entries {wheel, u8 its links on it +8}, count +0xc
 #define TRK_LINKSET    BF(0xd8, 0xe0, 0xe0)
 #define WHEEL_LINKS_ON BF(0x289, 0x2c1, 0x2c1)
-#define V_TRACK_FLAG1  BF(0x1c30, 0x36d8, 0x3748)  // (cleared by a break's callers and by a repair)
-#define V_TRACK_FLAG2  BF(0x1e3b, 0x3902, 0x3992)  // (cleared by a repair)
+#define V_TRACK_FLAG1  BF(0x1c30, 0x36d8, 0x37e8)  // (cleared by a break's callers and by a repair)
+#define V_TRACK_FLAG2  BF(0x1e3b, 0x3902, 0x3a32)  // (cleared by a repair)
 #define V_REPAIR_TIME  BV(0x15c8, 0x15c8, 0x1bc8, 0x1bc8)    // the work a repair takes (s; beta26: the repair +0xf7f20)
 enum { TRACK_KIND = 19 };
 typedef u64 (*TrackBreak)(char *track, char *wheel, void *contacts);
