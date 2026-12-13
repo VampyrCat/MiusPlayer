@@ -32,7 +32,7 @@ static Lookup g_obj_by_place, g_desc_by_num;
 static std::unordered_map<u32, u32> g_desc, g_obj;          // the other game's number -> this game's
 static std::vector<std::pair<u32, u32>> g_their_desc, g_their_obj;      // (number, fingerprint) as received
 static u32 g_expect_desc, g_expect_obj, g_sent_desc, g_sent_obj;
-static bool g_ready, g_hooked, g_send_due;
+static bool g_ready, g_hooked, g_send_due, g_count_differ;
 static void *g_vtbl_copy[97];
 
 static u32 text_hash(const char *s, size_t max)
@@ -168,12 +168,18 @@ void xlate_received(const ShotRec &s, ObjMan *om)
         std::vector<std::pair<u32, u32>> desc, obj;
         local_tables(om, desc, obj);
         match(g_their_desc, desc, g_desc, "descriptions");
+        // (another number of descriptions: the games have other add-ons - content.cpp; the banner says so)
+        if (g_their_desc.size() != desc.size() && !g_count_differ)
+            mp_log("numbers: the other game has %zu descriptions, this one %zu - its add-ons (DLC, Workshop items) are not this game's",
+                   g_their_desc.size(), desc.size());
+        g_count_differ = g_their_desc.size() != desc.size();
         match(g_their_obj, obj, g_obj, "objects");
         g_ready = true;
     }
 }
 
 bool xlate_ready(void) { return g_ready; }
+bool xlate_differ(void) { return g_count_differ; }
 u32 xlate_desc(u32 theirs) { auto it = g_desc.find(theirs); return it == g_desc.end() ? theirs : it->second; }
 
 static void *obj_by_place_hook(ObjMan *om, u32 place)

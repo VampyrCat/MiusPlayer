@@ -822,6 +822,7 @@ static Object *network_create(CreateCtx *ctx)
     add_cmd(n, "ctrl_tick", on_ctrl_tick);
     add_cmd(n, "render", on_render);
     build_detect();             // every code module of the program is loaded by now
+    content_startup(ctx->objman);   // (no archive is open yet: a multiplayer battle leaves out the add-ons the other player has not)
 
     void **reader = ctx->reader;
     u32 handle = 0;

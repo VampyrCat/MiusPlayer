@@ -2,6 +2,21 @@
 
 Every release of MiusPlayer. Both players need the same network version; the launcher keeps the mod up to date.
 
+## 2.8.9 - 2026-12-13 (network 34 - both players need 2.8.9)
+- Battles, fixed: when the two players' games had other add-ons - a DLC one of them does not own, Steam Workshop
+  items only one of them has subscribed to - the joining player saw little of the host's fight: no gunfire sounds,
+  no tracers or smoke, units jittering while they aimed, vehicles jumping about. A game numbers its units, weapons,
+  ammunition and models in the order its add-ons load, so with other add-ons the host's numbers meant other things
+  in the joining game. The games now tell each other which add-ons they have, and a battle leaves out, in both
+  games, those only one of them has: then both hold the same things and the battle shows right.
+- The lobby names the add-ons only one of you has ("left out of the battle") - do not pick maps or units of those
+  for a battle together. A battle whose games still differ says "ADD-ONS DIFFER" in the player panel's status line.
+- Menus, the operational map and every battle without another player load all your add-ons as before.
+- Network 34: a player of 2.8.9 cannot play with a player of 2.8.8 or older - both update (the launcher does it).
+- Steam's beta branch moved on to a new build on 2026-12-11 (27298491): that one is not supported yet. Steam's
+  default branch (26834468) and the two 2024 builds are; so is the beta of 2026-11-28 (26986554), which Steam no
+  longer serves.
+
 ## 2.8.8 - 2026-12-03 (network 31)
 - Steam's new beta (public_beta-26986554, on the beta branch since 2026-11-28) is supported. It takes the place of
   the beta of 2026-11-23 (26858192), which Steam no longer serves. Steam's default branch (26834468) and the two 2024

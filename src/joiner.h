@@ -16,6 +16,7 @@
 #include "image.h"
 #include "opsave.h"
 #include "force.h"
+#include "content.h"
 #include "netsim.h"
 
 // A host reached through Steam ("steam:<id>" in place of an address) instead of over UDP. The game's menu
@@ -24,6 +25,8 @@ typedef bool (*JoinerSteamSend)(unsigned long long to, const void *data, int siz
 typedef int (*JoinerSteamRecv)(unsigned long long *from, void *buf, int room);
 inline JoinerSteamSend &joiner_steam_send() { static JoinerSteamSend f; return f; }
 inline JoinerSteamRecv &joiner_steam_recv() { static JoinerSteamRecv f; return f; }
+// This game's add-ons (content.cpp): the game's menu puts its list here; the command-line launcher has none.
+inline const ContentList *&joiner_content() { static const ContentList *l; return l; }
 
 // This player's number (Hello.player): made once and kept in the environment, so every program the game starts (the
 // menu started again, the battle, the operational map) says it too.
@@ -80,6 +83,12 @@ struct Joiner {
     double ask_budget = 0;
     unsigned roster_stamp = 0;         // the host's last player list (PKT_ROSTER): its stamp goes back in the next Hello -
     DWORD roster_at = 0;               // the host's measure of the round trip in the lobby
+    // The add-ons (content.cpp): the host's list (PKT_CONTENT) - of its battle program, once the host is in a battle: the
+    // battle this game starts leaves out what is not in it (MP_CONTENT_ALLOW); the hash of the newest one (Welcome).
+    ContentList host_content;
+    unsigned host_content_hash = 0;
+    DWORD content_sent = 0, content_wait = 0;
+    bool content_stale() const { return host_content_hash && host_content.hash != host_content_hash; }
     // skirmish: the force this player picked on his own Skirmish screen (a whole battle description; empty: none)
     std::vector<unsigned char> force;
     unsigned force_hash = 0, force_have = 0, force_refused = 0, force_side = 0, force_limit = 0, force_cost = 0;
@@ -164,6 +173,9 @@ struct Joiner {
         got = 0;
         last_hello = 0;
         started = GetTickCount();
+        host_content = ContentList();
+        host_content_hash = 0;
+        content_sent = content_wait = 0;
         state = CONNECTING;
         return true;
     }
@@ -196,7 +208,7 @@ struct Joiner {
     {
         if (state != CONNECTING && state != WAITING_FOR_BATTLE && state != RECEIVING) return;
         DWORD now = GetTickCount();
-        if (state != RECEIVING && now - last_hello >= 500) {
+        if ((state != RECEIVING || (!want_map && content_stale())) && now - last_hello >= 500) {
             Hello hello = { make_head(PKT_HELLO) };
             memcpy(hello.proto, k_protocol, sizeof k_protocol);
             hello.version = k_version;
@@ -213,6 +225,9 @@ struct Joiner {
             hello.player = joiner_player_id();
             if (roster_stamp && now - roster_at < 5000) { hello.echo = roster_stamp; hello.echo_held = now - roster_at; }
             roster_stamp = 0;
+            hello.content_mine = joiner_content() ? joiner_content()->hash : 0;
+            hello.content_have = host_content.hash;
+            hello.content_want = 1;
             xmit(&hello, sizeof hello);
             last_hello = now;
         }
@@ -277,6 +292,16 @@ struct Joiner {
                     return;
                 }
                 last_welcome = now;
+                host_content_hash = w->content_hash;
+                // (the host holds another list of this game's add-ons, or none: this game's to it)
+                const ContentList *mine = joiner_content();
+                if (mine && mine->hash && w->content_have != mine->hash && now - content_sent >= 1000) {
+                    content_sent = now;
+                    std::vector<ContentPacket> cp;
+                    std::vector<int> cs;
+                    content_packets(*mine, joiner_player_id(), cp, cs);
+                    for (size_t i = 0; i < cp.size(); i++) xmit(&cp[i], cs[i]);
+                }
                 swap = w->swap != 0;
                 host_in_battle = w->in_battle != 0;
                 host_ready = (w->map_flags & 4) != 0;
@@ -322,6 +347,8 @@ struct Joiner {
                 ask_at = 0;
                 ask_budget = 0;
                 state = RECEIVING;
+            } else if (h->type == PKT_CONTENT) {
+                content_take(host_content, buf, n);
             } else if (h->type == PKT_ROSTER && n >= (int)sizeof(Head) + 4) {
                 roster_stamp = ((const RosterPacket *)buf)->stamp;
                 roster_at = now;
@@ -357,6 +384,8 @@ struct Joiner {
                 asked.assign(have.size(), 0);
                 got = 0;
                 last_piece = now;
+            } else if (!want_map && content_stale() && (content_wait ? now - content_wait < 3000 : (content_wait = now | 1) != 0)) {
+                // (the host's battle's list of add-ons has not come yet: up to 3 s more for it)
             } else {
                 if (want_extras) { extras.swap(image); image.swap(battle_image); want_extras = false; }
                 bye();
@@ -559,6 +588,8 @@ struct Joiner {
         fclose(f);
         SetEnvironmentVariableA("MP_ROLE", "join");
         SetEnvironmentVariableA("MP_PEER", address);
+        // the add-ons of the host's battle: this battle leaves out the others (content.cpp; none known: it keeps them all)
+        SetEnvironmentVariableA("MP_CONTENT_ALLOW", host_content.hash ? content_allow_string(host_content.e).c_str() : 0);
         char code[8] = { 0 };
         memcpy(code, &prefer_side, 4);
         SetEnvironmentVariableA("MP_PREFER", prefer_side ? code : 0);

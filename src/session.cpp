@@ -21,6 +21,7 @@
 #include "detour.h"
 #include "opsave.h"
 #include "joiner.h"
+#include "content.h"
 #include "netsim.h"
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -554,8 +555,11 @@ const char *session_status(void)
     // (the round trip to the other game, when there is one: how good the connection is)
     char ping[32] = "";
     if (g_tactical && g_connected && net_rtt_ms() > 0) sprintf_s(ping, "  -  ping %.0f ms", net_rtt_ms());
-    sprintf_s(g_status, "MULTIPLAYER  -  %s  -  %s%s", who, state, ping);
-    strncpy_s(g_status_state, state, _TRUNCATE);
+    // (the games have other add-ons - content.cpp, xlate.cpp: the other game's shots and units may not show right; in the
+    //  status line too - the player panel shows that one, not the banner)
+    const char *addons = g_tactical && (content_differ() || xlate_differ()) ? "  -  ADD-ONS DIFFER (DLC / Workshop): shots and units may not show right" : "";
+    _snprintf_s(g_status, _TRUNCATE, "MULTIPLAYER  -  %s  -  %s%s%s", who, state, ping, addons);
+    _snprintf_s(g_status_state, _TRUNCATE, "%s%s", state, addons);
     return g_status;
 }
 
@@ -1666,6 +1670,7 @@ void session_host(int mode)
     g_host_mode = mode;
     SetEnvironmentVariableA("MP_ROLE", "host");
     SetEnvironmentVariableA("MP_HOST_MODE", mode == HOST_MODE_OPERATION ? "operation" : mode == HOST_MODE_MISSION ? "mission" : "skirmish");
+    SetEnvironmentVariableA("MP_CONTENT_ALLOW", 0);     // (content_frame: from the player in the lobby)
     g_swap = false;
     SetEnvironmentVariableA("MP_SWAP", "0");
     SetEnvironmentVariableA("MP_PEER_NAME", 0);
@@ -1684,6 +1689,7 @@ void session_single_player(void)
     SetEnvironmentVariableA("MP_PEER", 0);
     SetEnvironmentVariableA("MP_VERSUS", 0);
     SetEnvironmentVariableA("MP_PREFER", 0);
+    SetEnvironmentVariableA("MP_CONTENT_ALLOW", 0);
 }
 
 // ---------------------------------------------------------------- lobby decisions carried into the battle
@@ -4634,11 +4640,64 @@ static void extra_packet(int ch, const unsigned char *data, int size, DWORD now)
     }
 }
 
+// ---------------------------------------------------------------- the add-ons (content.cpp)
+// This game's list to another game, at most once a second per game (key: the receiver's number, 0 the host).
+static void content_send(const sockaddr_in &to, u32 key, DWORD now)
+{
+    static std::unordered_map<u32, DWORD> sent;
+    DWORD &at = sent[key];
+    if (at && now - at < 1000) return;
+    at = now | 1;
+    std::vector<ContentPacket> p;
+    std::vector<int> sizes;
+    content_packets(content_local(), g_role == ROLE_HOST ? 0 : joiner_player_id(), p, sizes);
+    for (size_t i = 0; i < p.size(); i++) send_to(to, &p[i], sizes[i]);
+}
+
+const ContentList *session_peer_content(void)
+{
+    return g_role == ROLE_HOST && g_have_peer && g_connected && g_peer_player ? content_of(g_peer_player) : 0;
+}
+
+// Host, lobby and operational map: the add-ons both players have go to the battle programs this game starts (MP_CONTENT_ALLOW,
+// content.cpp - they leave out the others); the lobby shows what differs (ui.cpp).
+static void content_frame(DWORD now)
+{
+    if (g_role != ROLE_HOST || g_tactical) return;
+    static DWORD at;
+    if (now - at < 500) return;
+    at = now;
+    const ContentList &mine = content_local();
+    if (!mine.hash) return;
+    const ContentList *l = session_peer_content();
+    std::vector<ContentEntry> allow = mine.e;
+    std::string s;
+    if (l) {
+        static u32 said;
+        if (said != l->hash) {
+            said = l->hash;
+            std::string lack = content_missing(mine, *l), more = content_missing(*l, mine);
+            mp_log("content: %s's game has %zu add-ons (list %08x)%s%s%s%s", g_peer_name[0] ? g_peer_name : "the other player", l->e.size(), l->hash,
+                   lack.empty() ? "" : " - not: ", lack.c_str(), more.empty() ? "" : " - more: ", more.c_str());
+        }
+        allow.erase(std::remove_if(allow.begin(), allow.end(), [&](const ContentEntry &c) { return !content_has(*l, c); }), allow.end());
+        s = content_allow_string(allow);
+    } else if ((g_have_peer && g_connected) || (g_host_mode == HOST_MODE_OPERATION && strstr(GetCommandLineA(), "opgame.progpack"))) {
+        return;         // (the player's list not known yet, or a map program: as it was; nobody in the lobby: the battle is this game's alone)
+    }
+    static std::string set = "?";
+    if (s == set) return;
+    set = s;
+    SetEnvironmentVariableA("MP_CONTENT_ALLOW", s.empty() ? 0 : s.c_str());
+    if (l) mp_log("content: the battles this game starts keep %zu of its %zu add-ons", allow.size(), mine.e.size());
+}
+
 static void on_packet(const sockaddr_in &from, const unsigned char *data, int size, DWORD now)
 {
     const Head *h = (const Head *)data;
     if (size < (int)sizeof(Head) || h->magic != k_magic) return;
     bool from_peer = g_have_peer && same_addr(from, g_peer);
+    if (g_role == ROLE_HOST && h->type == PKT_CONTENT) { content_take_from(data, size); return; }     // (the player's add-ons)
 
     if (g_role == ROLE_HOST && h->type == PKT_HELLO) {
         if (size < 24) return;
@@ -4718,6 +4777,8 @@ static void on_packet(const sockaddr_in &from, const unsigned char *data, int si
                 setup_date(&w.force_year, &w.force_period);
             }
         }
+        w.content_hash = content_local().hash;
+        w.content_have = full ? content_held(in->player) : 0;
         send_to(from, &w, sizeof w);
         if (!full) return;                              // the caller reads the version from the reply and gives up
         if (turned_away) {
@@ -4734,6 +4795,9 @@ static void on_packet(const sockaddr_in &from, const unsigned char *data, int si
         memcpy(name, in->name, sizeof name);
         name[sizeof name - 1] = 0;
         for (char *c = name; *c; c++) if (!isalnum((unsigned char)*c) && *c != '_' && *c != '-') *c = '_';
+        // the add-ons (content.cpp): this game's list to a game that asks for it; in a battle, do the two still differ?
+        if (in->content_want && in->content_have != content_local().hash) content_send(from, in->player, now);
+        if (g_tactical && in->phase < 0xfe) content_compare(in->content_mine, name);
         // more players: another game while the first player is in this battle - an extra player once its battle
         // program says hello in the battle phase (the Welcome above has told its menu about the battle: it downloads
         // it and starts its battle program); the first player is not touched
@@ -4881,6 +4945,9 @@ static void on_packet(const sockaddr_in &from, const unsigned char *data, int si
             }
             memcpy(g_peer_name, w->name, sizeof g_peer_name);
             g_peer_name[sizeof g_peer_name - 1] = 0;
+            // the add-ons (content.cpp): a battle compares, a map program tells the host's map program its list
+            if (g_tactical) content_compare(w->content_hash, g_peer_name);
+            else if (content_local().hash && w->content_have != content_local().hash) content_send(from, 0, now);
             if (g_map_mode) {
                 u32 epoch = w->map_flags >> 8;
                 g_peer_turn_done = (w->map_flags & 2) != 0;
@@ -5169,12 +5236,14 @@ void session_frame(ObjMan *om)
             if (g_tactical && !g_session_id) g_session_id = (GetTickCount() ^ (GetCurrentProcessId() << 16) ^ 0x9e3779b9u) | 1;
             hello.session = g_tactical ? g_session_id : 0;
             hello.player = joiner_player_id();
+            hello.content_mine = content_local().hash;
             if (g_roster_echo && now - g_roster_echo_at < 5000) { hello.echo = g_roster_echo; hello.echo_held = now - g_roster_echo_at; }
             g_roster_echo = 0;
             send_to(g_peer, &hello, sizeof hello);
         }
     }
     roster_frame(now);
+    content_frame(now);
     if ((g_connected || extras_on()) && g_tactical) {
         double p = prof_now();
         if (now - g_last_snapshot >= 66) {

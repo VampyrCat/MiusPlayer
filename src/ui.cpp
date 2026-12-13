@@ -901,6 +901,7 @@ void ui_start(ObjMan *)
     if (char *s = strrchr(g_root, '\\')) *s = 0;
     load_address();
     joiner_steam_send() = steam_send;
+    joiner_content() = &content_local();     // (this game's add-ons go to the host it joins - content.cpp)
     joiner_steam_recv() = steam_recv;
     g_joiner.game_build = g_bi;          // a host with another build of the game is not joined
     // Back from a joined battle: this game is an ordinary single-player game again until told otherwise.
@@ -1227,6 +1228,28 @@ static void draw_map_wait(float cx, float py, float bw, float bh)
     }
 }
 
+// The add-ons only one of the two games has (content.cpp): the battle leaves them out in both - the lobby says which.
+// names: as many as fit, ", " between them. False: none (or the other game's list is not known yet).
+static bool lobby_addons(char *names, size_t size)
+{
+    const ContentList &mine = content_local();
+    const ContentList *theirs = g_lobby_host ? session_peer_content() : g_joiner.host_content.hash ? &g_joiner.host_content : 0;
+    if (!mine.hash || !theirs) return false;
+    std::string a = content_missing(mine, *theirs), b = content_missing(*theirs, mine);
+    if (a.empty() && b.empty()) return false;
+    std::string all = a.empty() ? b : b.empty() ? a : a + ", " + b;
+    static std::string said;
+    if (all != said) { said = all; mp_log("ui: lobby: add-ons only one of you has - left out of the battle: %s", all.c_str()); }
+    if (all.size() >= size) {
+        all.resize(size - 4);
+        size_t cut = all.rfind(", ");
+        if (cut != std::string::npos) all.resize(cut);
+        all += "...";
+    }
+    strcpy_s(names, size, all.c_str());
+    return true;
+}
+
 static void draw_lobby(float cx, float px, float py, float pw, float ph)
 {
     float s = g_s, bw = 560 * s, bh = 76 * s, hw = 272 * s;
@@ -1360,6 +1383,13 @@ static void draw_lobby(float cx, float px, float py, float pw, float ph)
         }
     }
 
+    // the add-ons only one of the two has (content.cpp): below the buttons (the last ends at 706; the panel is 800 tall)
+    char addons[128];
+    if (peer_here && lobby_addons(addons, sizeof addons)) {
+        text("Add-ons only one of you has (DLC, Workshop) - left out of the battle; do not pick their maps or units:", cx, py + 716 * s, 14, wait);
+        text(addons, cx, py + 738 * s, 14, wait);
+    }
+
     if (starting) {
         text(g_joiner.want_map ? "Map received - opening..." : "Battle received - starting...", cx, r1 + 16 * s, 24, good);
         return;
@@ -1412,7 +1442,7 @@ static void draw_menu(void)
 {
     float cx = g_w / 2, s = g_s;
     float pw = 760 * s, ph = 740 * s, px = cx - pw / 2, py = g_h / 2 - ph / 2;
-    if (g_screen == SCR_LOBBY || g_screen == SCR_STARTING) { pw = 980 * s; px = cx - pw / 2; }
+    if (g_screen == SCR_LOBBY || g_screen == SCR_STARTING) { pw = 980 * s; px = cx - pw / 2; ph = 800 * s; py = g_h / 2 - ph / 2; }   // (room below the buttons: the add-ons note)
     quad(0, 0, g_w, g_h, k_dim);
     quad(px, py, pw, ph, 0xf6e9e2d4);
     frame(px, py, pw, ph, 3 * s, k_edge);

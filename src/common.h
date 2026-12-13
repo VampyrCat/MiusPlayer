@@ -249,7 +249,20 @@ std::vector<u32> session_own_squads(void);
 void xlate_frame(ObjMan *om);
 void xlate_received(const ShotRec &s, ObjMan *om);
 void xlate_resend(void);
-bool xlate_ready(void);                  // the other game's numbers can be translated
+bool xlate_ready(void);
+bool xlate_differ(void);                 // the other game has another number of descriptions (other add-ons)
+// The add-ons (DLC, Steam Workshop items) each game has loaded; a multiplayer battle leaves out what the other player has not
+// (content.cpp, content.h)
+struct ContentList;
+void content_startup(ObjMan *om);        // when the engine makes this object, before it opens any archive
+const ContentList &content_local(void);  // this program's add-ons (hash 0: not known)
+int content_left_out(void);              // add-ons this battle program has left out
+void content_take_from(const unsigned char *data, int size);       // host: a PKT_CONTENT from a player's game
+u32 content_held(u32 player);            // host: the hash of the list it holds of that player's (0 none)
+const ContentList *content_of(u32 player);
+void content_compare(u32 theirs, const char *name);                 // a battle: the other game's list hash (Hello / Welcome)
+bool content_differ(void);               // ... was another one
+const ContentList *session_peer_content(void);                      // host: the list of the player in its lobby (0: not known)                  // the other game's numbers can be translated
 u32 xlate_desc(u32 theirs);              // the other game's description number -> this game's
 #endif
 bool session_owns_squad(u32 id);         // a squad (or unit) id of a squad whose simulation this game decides

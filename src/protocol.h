@@ -3,7 +3,7 @@
 #pragma once
 
 enum { PKT_HELLO = 1, PKT_WELCOME, PKT_KEEPALIVE, PKT_IMAGE_REQUEST, PKT_IMAGE_DATA, PKT_STATE, PKT_BYE, PKT_OBJECT, PKT_OBJECT_ACK, PKT_SHOT, PKT_SHOT_ACK, PKT_ANIM, PKT_SIDE,
-       PKT_FORCE_REQUEST, PKT_FORCE_DATA, PKT_VDMG, PKT_GUNS, PKT_SIGHT, PKT_ROSTER };     // PKT_VDMG: a vehicle's damage from the host (vdamage.cpp); PKT_GUNS: where its guns point (guns.cpp)
+       PKT_FORCE_REQUEST, PKT_FORCE_DATA, PKT_VDMG, PKT_GUNS, PKT_SIGHT, PKT_ROSTER, PKT_CONTENT };     // PKT_VDMG: a vehicle's damage from the host (vdamage.cpp); PKT_GUNS: where its guns point (guns.cpp)
                                                                             // PKT_SIGHT: the host's contact list for the other player's side (sight.cpp)
                                                                             // PKT_ROSTER: the host's list of the players (RosterPacket)
 enum { HOST_MODE_SKIRMISH = 1, HOST_MODE_OPERATION = 2, HOST_MODE_MISSION = 3 };       // mission: made in the battle editor
@@ -25,7 +25,10 @@ static const unsigned k_magic = 0x504d5447;          // "GTMP"
 //     round trip to the joining player outside battles
 // 31: transforms by dead reckoning (UnitWire.flags bit 1: the unit is run on until the next one, at most three
 //     snapshots later; a soldier's velocity is his ground speed)
-static const unsigned k_version = 31;
+// 34: the add-ons each game has loaded (DLC, Steam Workshop items - PKT_CONTENT, Hello.content_*, Welcome.content_*): a battle
+//     program leaves out those the other player has not (content.cpp). (32 and 33 were the modding copy's unreleased working
+//     tree - not this one.)
+static const unsigned k_version = 34;
 static const char k_protocol[12] = "GTMF_TA_A1";     // the engine's own protocol id for this game
 static const unsigned k_chunk = 1000;
 static const unsigned short k_default_port = 1943;   // the port the engine's own network settings name
@@ -56,6 +59,9 @@ struct Hello {
                                                         // a Hello with the first player's number is his own next program
     unsigned echo, echo_held;                           // the stamp of the host's last RosterPacket (0: none) and how many ms this
                                                         // game held it before this Hello: the host's round trip outside battles
+    unsigned content_mine;                              // the hash of this game's list of add-ons (content.h; 0: not known)
+    unsigned content_have;                              // ... of the host's list this game holds (0: none)
+    unsigned char content_want, pad5[3];                // 1: send me your list (PKT_CONTENT) when it is not the one I hold
 };
 // battle description = the file the operational phase hands to the tactical phase (units, map, sides, seed).
 // in_battle 0: the host is still in its menus or on the operational map; the joining game waits.
@@ -93,6 +99,8 @@ struct Welcome {
     // and the side the host commands - the joining player's own force is picked for that year, season and enemy
     unsigned force_year, force_period, force_enemy;
     int game_build;                                     // build.h: the host's game build (BUILD_*)
+    unsigned content_hash;                              // the hash of the host's list of add-ons (content.h; 0: not known)
+    unsigned content_have;                              // ... of this player's list the host holds (0: none): another one - send it
 };
 // Head.flags on the two image packets: 0 = battle description, 1 = operation save ("the map"), 2 = extras.
 // PKT_FORCE_REQUEST / PKT_FORCE_DATA (host asks, joining game answers) carry the joining player's force in the same shapes.
@@ -181,6 +189,16 @@ struct SidePacket { Head h; unsigned side; float begin[4], end[4]; };
 struct RosterEntry { char name[24]; unsigned side; unsigned char role, flags, color, pad; char note[20]; };
 enum { ROSTER_MAX = 5 };
 struct RosterPacket { Head h; unsigned stamp; unsigned char you, pad[3]; RosterEntry e[ROSTER_MAX]; };
+// PKT_CONTENT (content.h, content.cpp): the add-ons a game has loaded - DLC and Steam Workshop items, each a folder of the
+// game's data with archives of its own. key: the hash of the folder's name (lower case); hash: of its desc.addpack and of
+// its files' names and sizes; name, what it is called. Sorted by key. list: the hash of the whole list (content_list_hash).
+// player: the sender's number (Hello.player; 0 the host). total / first: the list's length and where this piece of it begins
+// (h.count entries); Head.flags bit 0: a battle program's list (after what it has left out).
+// The host's goes to a game whose Hello wants it (content_want) and holds another (content_have); a joining game's to a
+// host whose Welcome holds another (content_have).
+struct ContentEntry { unsigned key, hash; char name[28]; };
+enum { CONTENT_PER = 24, CONTENT_MAX = 200 };
+struct ContentPacket { Head h; unsigned list, player; unsigned short total, first; ContentEntry e[CONTENT_PER]; };
 #pragma pack(pop)
 
 inline unsigned fnv(const unsigned char *p, size_t n)
