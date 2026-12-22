@@ -24,8 +24,8 @@
 // Tests: MP_TEST_CONTENT_HIDE=<folder>,<folder>... - this program behaves as if those add-ons were not installed (any program).
 //
 // h_arcman, the object manager's archive manager (base_shell; IDA public_beta-26834468: constructor sub_18000D020, vtable
-// +0xace38; 26986554: sub_18000D210, +0xb34a8; 2024 builds +0x4cf28), at objman +0xb88 (2024) / +0xb90 (2026) - objman's getter
-// is "lea rax, [rcx+0xb90]; ret":
+// +0xace38; 26986554: sub_18000D210, +0xb34a8; 2024 builds +0x4cf28), at objman +0xb88 (2024) / +0xb90 (26834468) / +0xbe0 (26986554 and
+// 27507235: +0xb3348; 2.8.9 had +0xb90 there, so it left nothing out on 26986554) - objman's getter is "lea rax, [rcx+0xbe0]; ret":
 //   +0xe0  the search paths' text, one after another (a char buffer: begin, end, capacity)
 //   +0xf8  a vector of u32, where each search path begins in that text (begin +0xf8, end +0x100, capacity +0x108)
 //   slot 32 makes the list (objman start-up, "load_add_paths" and "paths", before the code modules are loaded): per row of the
@@ -64,10 +64,10 @@ static char *arcman(ObjMan *om)
 {
     char *shell = build_module("base_shell.codelib");
     if (!shell || !om) return 0;
-    char *a = (char *)om + BF(0xb88, 0xb90, 0xb90);
+    char *a = (char *)om + BF(0xb88, 0xb90, 0xbe0);
     if (readable_span(a, 0x110) < 0x110) return 0;
     void **vt = *(void ***)a;
-    if ((char *)vt != shell + BV(0x4cf28, 0x4cf28, 0xace38, 0xb34a8) || readable_span(vt, 36 * 8) < 36 * 8) return 0;
+    if ((char *)vt != shell + BV(0x4cf28, 0x4cf28, 0xace38, 0xb3348) || readable_span(vt, 36 * 8) < 36 * 8) return 0;
     const unsigned char *count = (const unsigned char *)vt[33];
     if (readable_span(count, sizeof k_count_code) < sizeof k_count_code || memcmp(count, k_count_code, sizeof k_count_code)) return 0;
     return a;

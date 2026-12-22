@@ -220,9 +220,9 @@ void state_test_guard(void)
     char *render = build_module("basic_render.codelib");
     if (!render || !g_seen_render || !g_node_lookup || !g_node_matrix) { mp_log("test: render guards not ready"); return; }
     u64 before = g_bad_lookups;
-    u32 r = ((NodeLookup)(render + BV(0x13ab0, 0x13ab0, 0x19b30, 0x19d20)))(g_seen_render, 0x3ffff0, 5);
+    u32 r = ((NodeLookup)(render + BV(0x13ab0, 0x13ab0, 0x19b30, 0x19b30)))(g_seen_render, 0x3ffff0, 5);
     float m[16];
-    ((NodeMatrix)(render + BV(0x13120, 0x13120, 0x191c0, 0x193b0)))(g_seen_render, 0xfffffc05ull, m, 0);
+    ((NodeMatrix)(render + BV(0x13120, 0x13120, 0x191c0, 0x191c0)))(g_seen_render, 0xfffffc05ull, m, 0);
     mp_log("test: bad render handles - %llu of 2 calls caught (look-up gave %u, matrix [0] %.1f), the game goes on", g_bad_lookups - before, r, m[0]);
 }
 
@@ -252,7 +252,7 @@ static void install_part_guard(void)
     tried = true;
     bool b26 = IS2026;
     // the 2024 builds: one base load for every physical object; beta26: the soldier's, his carried object's, the vehicle's
-    const size_t loads[3] = { (size_t)BV(0x82090, 0x82020, 0x1057e0, 0x123620), (size_t)BV(NP, NP, 0x104d60, 0x122ba0), (size_t)BV(NP, NP, 0x106060, 0x123ea0) };
+    const size_t loads[3] = { (size_t)BV(0x82090, 0x82020, 0x1057e0, 0x130020), (size_t)BV(NP, NP, 0x104d60, 0x12f5a0), (size_t)BV(NP, NP, 0x106060, 0x1308a0) };
     void (*const hooks[3])(char *, void *) = { base_load_hook0, base_load_hook1, base_load_hook2 };
     char *load[3] = {};
     int found = 0, wanted = 0;
@@ -265,10 +265,10 @@ static void install_part_guard(void)
     if (!found || found != wanted) { mp_log("state: unknown game build, render handles are not guarded"); return; }
     for (int k = 0; k < 3; k++)
         if (load[k]) g_base_load[k] = (BaseLoad)install_detour(load[k], b26 ? 20 : 14, (void *)hooks[k]);
-    if (char *lookup = build_code("basic_render.codelib", BV(0x13ab0, 0x13ab0, 0x19b30, 0x19d20), b26 ? lookup_sig26 : lookup_sig,
+    if (char *lookup = build_code("basic_render.codelib", BV(0x13ab0, 0x13ab0, 0x19b30, 0x19b30), b26 ? lookup_sig26 : lookup_sig,
                                   b26 ? sizeof lookup_sig26 : sizeof lookup_sig))
         g_node_lookup = (NodeLookup)install_detour(lookup, 15, node_lookup_hook);
-    if (char *matrix = build_code("basic_render.codelib", BV(0x13120, 0x13120, 0x191c0, 0x193b0), b26 ? matrix_sig26 : matrix_sig,
+    if (char *matrix = build_code("basic_render.codelib", BV(0x13120, 0x13120, 0x191c0, 0x191c0), b26 ? matrix_sig26 : matrix_sig,
                                   b26 ? sizeof matrix_sig26 : sizeof matrix_sig))
         g_node_matrix = (NodeMatrix)install_detour(matrix, 15, node_matrix_hook);
     if (g_node_lookup || g_node_matrix) AddVectoredExceptionHandler(1, guard_handler);
@@ -538,9 +538,12 @@ static const ViewFields k_view_b26 = { { 0x6e0, 0x6e4, 0x718, 0x71c, 0x720, 0x74
 // Beta 26858192 (2026-11-23): the soldier's fields from about +0x24a0 on are 0x20..0xa0 further on ("is drawn" +0x3058, his
 // number +0x2538), the vehicle's from about +0x28d0 on 0x10..0xa0 ("is drawn" +0x39bd); the vehicle's lists below that, the
 // unit's base, the part list, every record and the loads' code as in 26834468.
-// Beta 26986554 (2026-11-28; the fourth column since): the soldier's "is drawn" +0x3078, the vehicle's +0x3a5d; his number, the
-// unit's base, the part list, the vehicle's lists and the loads' code (at other places) as in 26858192.
-static const ViewFields k_view_b26n = { { 0x6e0, 0x6e4, 0x718, 0x71c, 0x720, 0x744, 0x75c }, { 0x775, 0x779 }, 0x3078, 0x3a5d, 0x2538 };
+// Beta 26986554 (2026-11-28; the fourth column from then): the soldier's "is drawn" +0x3078, the vehicle's +0x3a5d; his number,
+// the unit's base, the part list, the vehicle's lists and the loads' code (at other places) as in 26858192.
+// 27507235 (2026-12-18, the fourth column now): the soldier's "is drawn" +0x32d7, his number +0x2628, the vehicle's "is drawn"
+// +0x3c5d; the vehicle's lists 0x130..0x138 further on, a seat's record 0x190 bytes (the soldier +0xe8 and the handles where
+// they were), a weapon's 0x1e0 (k_techn_b26n); the unit's base, the part list and the loads' code as before.
+static const ViewFields k_view_b26n = { { 0x6e0, 0x6e4, 0x718, 0x71c, 0x720, 0x744, 0x75c }, { 0x775, 0x779 }, 0x32d7, 0x3c5d, 0x2628 };
 struct Fitted { unsigned short list, count, size, keep; };
 struct TechnLists {
     unsigned short points, points_n, points_room;       // model points, 0x20-byte records, node handle at +0x10
@@ -563,6 +566,8 @@ static const TechnLists k_techn_old = { 0x1298, 0x12a4, 0x12a8, 0x1900, 0x190c, 
                                         { { 0x15e8, 0x15f4, 0x120, 8 }, { 0x1600, 0x160c, 0x1d0, 8 }, { 0x1530, 0x153c, 0x28, 0x28 } } };
 static const TechnLists k_techn_b26 = { 0x1858, 0x1864, 0x1868, 0x1f20, 0x1f2c, 0x1f30, 0x180,
                                         { { 0x1c08, 0x1c14, 0x120, 8 }, { 0x1c20, 0x1c2c, 0x1d0, 8 }, { 0x1b30, 0x1b3c, 0x40, 0x40 } } };
+static const TechnLists k_techn_b26n = { 0x1988, 0x1994, 0x1998, 0x2050, 0x205c, 0x2060, 0x190,
+                                         { { 0x1d40, 0x1d4c, 0x120, 8 }, { 0x1d58, 0x1d64, 0x1e0, 8 }, { 0x1c68, 0x1c74, 0x40, 0x40 } } };
 
 // A vehicle's wheels (+0x11e8: records of 0x2a0 bytes, count +0x11f4; beta26 +0x1708, 0x2e0, +0x1714) are saved
 // with their vectors and matrices (+0x00..+0x130 - where the wheel is in the world and how it moves; the field
@@ -573,9 +578,9 @@ static const TechnLists k_techn_b26 = { 0x1858, 0x1864, 0x1868, 0x1f20, 0x1f2c, 
 // the wheel's drawn angle and spin (+0x1b0, +0x1b4) and a track's run (+0x16c and its total: where the links
 // are drawn) stay this game's; the rest of a wheel (suspension, damage) is the owner's.
 // MP_STATE_KEEP_WHEELS=0: loaded as they come.
-#define ST_WHEELS      BF(0x11e8, 0x17a8, 0x17a8)
+#define ST_WHEELS      BF(0x11e8, 0x17a8, 0x18d8)
 #define ST_WHEEL_SIZE  BF(0x2a0, 0x2f0, 0x2f0)
-#define ST_TRACKS      BF(0x1200, 0x17c0, 0x17c0)
+#define ST_TRACKS      BF(0x1200, 0x17c0, 0x18f0)
 #define ST_TRACK_SIZE  BF(0x2c0, 0x410, 0x410)
 #define ST_TRACK_TOTAL BF(0x1a4, 0x198, 0x198)
 static u64 g_stat_wheel_loads, g_stat_wheel_other;
@@ -600,7 +605,7 @@ void state_wheels_report(void)
 int state_load_keep_motion(Object *o, const unsigned char *data, size_t size, bool keep_view)
 {
     const ViewFields &vf = g_bi == BUILD_BETA26N ? k_view_b26n : IS2026 ? k_view_b26 : k_view_old;
-    const TechnLists &tl = IS2026 ? k_techn_b26 : k_techn_old;
+    const TechnLists &tl = g_bi == BUILD_BETA26N ? k_techn_b26n : IS2026 ? k_techn_b26 : k_techn_old;
     const unsigned short *view = vf.view, *view_bytes = vf.view_bytes;
     const int n_view = _countof(vf.view), n_view_bytes = _countof(vf.view_bytes);
     unsigned char body[UNIT_MOTION_SIZE], kept_bytes[_countof(vf.view_bytes)], kept_drawn;

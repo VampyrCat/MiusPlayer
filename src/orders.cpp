@@ -58,9 +58,9 @@ static size_t g_interf_base, g_interf_size;
 enum { ORDER_HEAD = 11, ORDER_UNITS = 12, KEYS_IN_HEAD = 9, KEYS_IN_MORE = 18 };
 enum { O_SETTINGS = 1, O_QUEUE = 2, O_REVERSE = 4 };
 // adv_interf: where the order worker and the reverse routine come back from the order call, and the worker itself
-#define WORKER_RETURN  BV(0x13fa6, 0x13fa6, 0x14310, 0x147dd)
-#define REVERSE_RETURN BV(0x13eb2, 0x13eb2, 0x141bc, 0x14679)
-#define ORDER_WORKER   BV(0x13f20, 0x13f20, 0x14260, 0x14720)
+#define WORKER_RETURN  BV(0x13fa6, 0x13fa6, 0x14310, 0x14490)
+#define REVERSE_RETURN BV(0x13eb2, 0x13eb2, 0x141bc, 0x1433c)
+#define ORDER_WORKER   BV(0x13f20, 0x13f20, 0x14260, 0x143e0)
 // unit vtable: put into reverse (arg 1; beta26 from the reverse routine), alive enough to be selected,
 // "this player commands the squad" (beta26 from the box selection +0x139020)
 #define ORD_VT_REVERSE    BF(0x590, 0x5a0, 0x5a0)
@@ -68,8 +68,8 @@ enum { O_SETTINGS = 1, O_QUEUE = 2, O_REVERSE = 4 };
 #define ORD_VT_COMMANDED  BF(0x550, 0x558, 0x558)
 // soldier (adv_physic): the vehicle he sits in (0 on foot), his station in it (-1 none) - as the soldier's slot 182
 // (+0x62730) returns them, beta26 slot 184 (+0xa9130)
-#define ORD_HUMAN_VEHICLE BF(0x2388, 0x3110, 0x32d8)
-#define ORD_HUMAN_STATION BF(0x1da4, 0x2568, 0x2588)
+#define ORD_HUMAN_VEHICLE BF(0x2388, 0x3110, 0x3588)
+#define ORD_HUMAN_STATION BF(0x1da4, 0x2568, 0x2678)
 
 static const char *const k_kinds[] = {
     "move", "defence", "targets", "sector", "rotate", "trg_gnd", "stop", "wait", "enter", "leave", "crew", "shot",
@@ -92,7 +92,7 @@ struct Incoming { ShotRec head; std::vector<u64> keys; u32 want; };
 // slot, pos = the point, launch +0 the vector, +16 the angle, +20 the tag, +72 the first unit numbers as in kind 11
 // (more in kind 12 records); the host makes the same call for those of the units that are the joining player's.
 enum { AIM_ORDER = 15, AIM_FIRST = 21, AIM_SLOTS = 4 };
-#define FORMATION_VT BV(0x12f930, 0x12f930, 0x1e1808, 0x2143e8)          // i_formation's vtable (adv_game)
+#define FORMATION_VT BV(0x12f930, 0x12f930, 0x1e1808, 0x1f9638)          // i_formation's vtable (adv_game)
 typedef u64 (*AimSector)(char *, const float *, float, EngList *);
 typedef u64 (*AimClear)(char *, EngList *);
 typedef void (*AimGround)(char *, const float *, const float *, EngList *, int);
@@ -283,7 +283,7 @@ static void install_aim_hooks(char *ag)
 {
     static const size_t old[AIM_SLOTS] = { 0xcd6a0, 0xcd850, 0xcd920, 0xcdaf0 };
     static const size_t b26[AIM_SLOTS] = { 0x156370, 0x156530, 0x156610, 0x1567f0 };
-    static const size_t b26n[AIM_SLOTS] = { 0x177c90, 0x177e50, 0x177f30, 0x178110 };     // (beta 26986554, identical code)
+    static const size_t b26n[AIM_SLOTS] = { 0x169ba0, 0x169d60, 0x169e40, 0x16a020 };     // (27507235, identical code)
     void *hooks[AIM_SLOTS] = { (void *)aim21_hook, (void *)aim22_hook, (void *)aim23_hook, (void *)aim24_hook };
     void **vt = (void **)(ag + FORMATION_VT);
     for (int i = 0; i < AIM_SLOTS; i++)
@@ -322,7 +322,7 @@ void orders_install(ObjMan *om)
     // i_formation slot 16 (beta26 +0x144d10: the same first bytes)
     const unsigned char *osig = BV(sig, sig, sig26, sig26n);
     size_t osig_n = BV(sizeof sig, sizeof sig, sizeof sig26, sizeof sig26n);
-    char *fn = build_code("adv_game.codelib", BV(0xd3910, 0xd3910, 0x160f40, 0x183240), osig, osig_n);
+    char *fn = build_code("adv_game.codelib", BV(0xd3910, 0xd3910, 0x160f40, 0x174750), osig, osig_n);
     if (!fn) { mp_log("orders: unknown game build - the joining player's orders cannot reach the host"); return; }
     g_issue = (Issue)install_detour(fn, osig_n, issue_hook);
     mp_log("orders: %s%s", g_issue ? "the order call is hooked - a joining player's orders are carried out by the host's game" : "could not be hooked",
@@ -443,6 +443,9 @@ void orders_received(const ShotRec &s)
 void orders_reset(void) { g_incoming.clear(); }
 
 // ---- tests
+// The settings a click on the map gives with a move (logged from one): the engine's order record takes whatever is on the
+// stack for them when none are passed - squads then crept, hid or stood, by chance (2026-12-22).
+static const u32 k_click[5] = { 0, 1, 2, 1, 0x180 };
 // The units of one squad in this game.
 static std::vector<Object *> squad_units(u32 squad)
 {
@@ -498,7 +501,7 @@ void orders_test_move(int index, float dx, float dz)
     *(u32 *)&rec[10] = 0;                     // kind 0: move
     EngList list = { units.data(), 0, (u32)units.size(), (u32)units.size(), 0 };
     typedef u32 (*Worker)(Object *, void *, void *, EngList *, void *, char, char);
-    u32 id = ((Worker)(ai + ORDER_WORKER))(ie, rec, rec, &list, 0, 0, 0);
+    u32 id = ((Worker)(ai + ORDER_WORKER))(ie, rec, rec, &list, (void *)k_click, 0, 0);
     mp_log("test: order - squad %08x (%zu units, centre %.1f %.1f %.1f) ordered to move by %.1f, %.1f: order id %d",
            squad, units.size(), c[0], c[1], c[2], dx, dz, (int)id);
 }
@@ -556,7 +559,7 @@ void orders_test_attack(void)
         alignas(16) float rec[12] = { tx, target[1], tz, 1, len > 0 ? dx / len : 1, 0, len > 0 ? dz / len : 0, 0, 0, 0, 0, 0 };
         *(u32 *)&rec[10] = 0;
         EngList list = { units.data(), 0, (u32)units.size(), (u32)units.size(), 0 };
-        ((Worker)(ai + ORDER_WORKER))(ie, rec, rec, &list, 0, 0, 0);
+        ((Worker)(ai + ORDER_WORKER))(ie, rec, rec, &list, (void *)k_click, 0, 0);
         n++;
     }
     mp_log("test: attack - %d squads of this player ordered to %.0f %.0f", n, target[0], target[2]);
@@ -593,7 +596,7 @@ void orders_test_place(int index, float dx, float dz)
 // places, wheel +0x30). "wheelgap" logs, for every vehicle in this game, how far its wheels are from where they belong
 // - the largest change of a wheel's distance from the body since the battle description put it there is not known, so
 // the largest distance of a wheel from its vehicle's body is given, per vehicle over 6 m (a wheel left behind).
-#define PV_WHEELS BF(0x11e8, 0x17a8, 0x17a8)
+#define PV_WHEELS BF(0x11e8, 0x17a8, 0x18d8)
 #define PV_WHEEL_SIZE BF(0x2a0, 0x2f0, 0x2f0)
 void orders_test_place_vehicle(int index, float dx, float dz)
 {

@@ -62,7 +62,7 @@ static DWORD g_main_thread;
 static bool g_injecting, g_enabled = true;
 static FILE *g_file;
 static u32 g_dumped;
-static int g_test_rounds, g_test_kind, g_test_blowup, g_test_flares;
+static int g_test_rounds, g_test_kind, g_test_blowup, g_test_flares, g_test_mines;
 static u64 g_stat_own, g_stat_dropped, g_stat_injected, g_stat_refused, g_stat_free, g_stat_sent_bytes, g_stat_repeats;
 static u64 g_stat_offmap, g_stat_x_own, g_stat_x_dropped, g_stat_x_in, g_stat_f_own, g_stat_f_dropped, g_stat_f_in;
 struct ShotPending { ShotRec rec; DWORD sent; unsigned char tries; };       // tries: datagrams it went out in
@@ -125,8 +125,8 @@ enum { SHOT_LAUNCH = 0, SHOT_EXPLOSION = 1, SHOT_FLARE = 9 };
 // beta26 flare's own numbers (its 7th argument): 6 x 4 bytes, read at +0..+0x14 by adv_game+0x660e0
 enum { FLARE_PARAMS = 24 };
 
-static u32 desc_id(void *p) { return p ? ((u32 (*)(ObjMan *, void *))g_om->vtbl[OM_SLOT_DESC_ID])(g_om, p) : 0xffffffffu; }
-static void *desc_ptr(u32 id) { return id == 0xffffffffu ? 0 : ((void *(*)(ObjMan *, u32))g_om->vtbl[OM_SLOT_DESC_PTR])(g_om, id); }
+static u32 desc_id(void *p) { return desc_number(g_om, p); }
+static void *desc_ptr(u32 id) { return desc_by_number(g_om, id); }
 
 static bool is_object(void *p)
 {
@@ -371,6 +371,8 @@ void shots_install(ObjMan *om)
     // (2026-11-14 beta +0x2e720: sub rsp,2c0h)
     // (beta 26834468 +0x2fdb0: sub rsp,2d0h)
     static const unsigned char explode_sig26[] = { 0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x81, 0xec, 0xd0, 0x02, 0x00, 0x00, 0x48, 0x8b, 0xf9 };
+    // (27507235 +0x31a00: sub rsp,2e0h)
+    static const unsigned char explode_sig26n[] = { 0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x81, 0xec, 0xe0, 0x02, 0x00, 0x00, 0x48, 0x8b, 0xf9 };
     static bool done;
     if (done) return;
     if (!build_module("basic_physic.codelib")) return;
@@ -385,10 +387,10 @@ void shots_install(ObjMan *om)
         g_file = _fsopen(path, "w", _SH_DENYNO);
     }
     if (!g_enabled && !g_file) { mp_log("shots: each game fires for itself (MP_SYNC_SHOTS=0)"); return; }
-    const unsigned char *lsig = BV(launch_sig, launch_sig, launch_sig26, launch_sig26), *xsig = BV(explode_sig, explode_sig, explode_sig26, explode_sig26);
+    const unsigned char *lsig = BV(launch_sig, launch_sig, launch_sig26, launch_sig26), *xsig = BV(explode_sig, explode_sig, explode_sig26, explode_sig26n);
     size_t lsig_n = BV(sizeof launch_sig, sizeof launch_sig, sizeof launch_sig26, sizeof launch_sig26), xsig_n = sizeof explode_sig;
-    char *launch = build_code("basic_physic.codelib", BV(0x18430, 0x18430, 0x2e730, 0x2fbc0), lsig, lsig_n);
-    char *explode = build_code("basic_physic.codelib", BV(0x19260, 0x19260, 0x2fdb0, 0x31240), xsig, xsig_n);
+    char *launch = build_code("basic_physic.codelib", BV(0x18430, 0x18430, 0x2e730, 0x30200), lsig, lsig_n);
+    char *explode = build_code("basic_physic.codelib", BV(0x19260, 0x19260, 0x2fdb0, 0x31a00), xsig, xsig_n);
     if (!launch) { mp_log("shots: unknown game build, each game fires for itself"); g_enabled = false; return; }
     g_launch = (Launch)install_detour(launch, lsig_n, launch_hook);
     if (explode) g_explode = (Explode)install_detour(explode, xsig_n, explode_hook);
@@ -409,8 +411,8 @@ void shots_install(ObjMan *om)
                                                  0x24, 0x98, 0x48, 0x81, 0xec, 0x68, 0x01, 0x00, 0x00 };
     const unsigned char *dsig = BV(detonate_sig, detonate_sig, detonate_sig26, detonate_sig26), *fsig = BV(flare_sig, flare_sig, flare_sig26, flare_sig26);
     size_t dsig_n = BV(sizeof detonate_sig, sizeof detonate_sig, sizeof detonate_sig26, sizeof detonate_sig26), fsig_n = BV(sizeof flare_sig, sizeof flare_sig, sizeof flare_sig26, sizeof flare_sig26);
-    char *detonate = build_code("adv_physic.codelib", BV(0x9b520, 0x9b4b0, 0x13b170, 0x15eb60), dsig, dsig_n);
-    char *flare = build_code("adv_game.codelib", BV(0x44c40, 0x44c40, 0x733a0, 0x82ad0), fsig, fsig_n);
+    char *detonate = build_code("adv_physic.codelib", BV(0x9b520, 0x9b4b0, 0x13b170, 0x1687c0), dsig, dsig_n);
+    char *flare = build_code("adv_game.codelib", BV(0x44c40, 0x44c40, 0x733a0, 0x7a7d0), fsig, fsig_n);
     if (g_explode && detonate) g_detonate = (Detonate)install_detour(detonate, dsig_n, detonate_hook);
     if (flare) g_flare = (Flare)install_detour(flare, fsig_n, flare_hook);
     mp_log("shots: %s%s; explosions %s (vehicles blown up by their crews: %s), flares %s; off-map fire goes by the side it is fired for",
@@ -621,7 +623,8 @@ static void carry_out_explosion(const ShotRec &s)
     float two[2];
     u32 code;
     ammo_check(d2, two, &code);
-    if ((s.weapon != 0xffffffffu && !d1) || (s.ammo != 0xffffffffu && !d2) || memcmp(two, s.ammo_check, 8) || code != s.ammo_code) { g_stat_refused++; return; }
+    // (the engine reads both without looking: 27507235, a mine's weapon that had come as "none")
+    if (!d1 || !d2 || memcmp(two, s.ammo_check, 8) || code != s.ammo_code) { g_stat_refused++; return; }
     alignas(16) char rec[X_SIZE];
     memcpy(rec, s.launch, X_SIZE);
     *(void **)(rec + X_DESC1) = d1;
@@ -672,7 +675,7 @@ static void test_artillery(ObjMan *om)
     void **vt = *(void ***)g_divisions;
     for (u32 squad : session_own_squads()) {
         char *sq = ((char *(*)(void *, u32))vt[11])(g_divisions, squad);
-        if (!readable(sq, BF(0x440, 0x560, 0x580))) continue;
+        if (!readable(sq, BF(0x440, 0x560, 0x5a0))) continue;
         u32 support = *(u32 *)(sq + BF(0x2b0, 0x318, 0x318));
         if (!sq[BF(0x3e0, 0x448, 0x448)] || support == 0xffffffffu) continue;
         able++;
@@ -704,15 +707,50 @@ static void test_blowup(ObjMan *om)
     Object **all = all_objects(om, &count);
     for (u32 i = 0; i < count && done < n; i++) {
         Object *o = all[i];
-        if (!readable(o, BF(0x1e60, 0x38ef, 0x3a1f)) || strncmp(o->full, "i_techn:", 8) || !session_owns(o)) continue;
+        if (!readable(o, BF(0x1e60, 0x38ef, 0x3c17)) || strncmp(o->full, "i_techn:", 8) || !session_owns(o)) continue;
         char *v = (char *)o;
-        v[BF(0x1e1c, 0x38e0, 0x3a10)] = 1;
-        *(u32 *)(v + BF(0x117c, 0x173c, 0x173c)) = 1;
-        *(float *)(v + BF(0x1184, 0x1744, 0x1744)) = 1.0f;
+        v[BF(0x1e1c, 0x38e0, 0x3c08)] = 1;
+        *(u32 *)(v + BF(0x117c, 0x173c, 0x1864)) = 1;
+        *(float *)(v + BF(0x1184, 0x1744, 0x186c)) = 1.0f;
         mp_log("test: blowup - the crew of %s will blow it up in 1 s", o->full);
         done++;
     }
     if (!done) mp_log("test: blowup - this player has no vehicle");
+}
+
+// Tests: mines of the map go off beside this player's first vehicles - the record the map-object manager makes for
+// one (basic_game, 27507235 +0x115cdf: the place, the blast downwards, its own weapon, the mine's ammunition).
+void shots_test_mines(int n) { g_test_mines = n > 0 ? n : 1; }
+
+static void test_mines(ObjMan *om)
+{
+    int n = g_test_mines, done = 0;
+    g_test_mines = 0;
+    void *weapon = mapobj_mine_weapon();
+    void *weapons = engine_find(om, "i_weapons", "weapons");
+    void *ammo = weapons ? ((void *(*)(void *, const char *))(*(void ***)weapons)[4])(weapons, "DET0") : 0;
+    if (!g_shellphys) g_shellphys = (char *)engine_find(om, "i_shellphys", "shellphys");
+    if (!weapon || !ammo || !g_shellphys) { mp_log("test: mine - weapon %p, ammunition %p, shell manager %p: none set off", weapon, ammo, g_shellphys); return; }
+    u32 count;
+    Object **all = all_objects(om, &count);
+    for (u32 i = 0; i < count && done < n; i++) {
+        Object *o = all[i];
+        if (!readable(o, UNIT_POS + 16) || strncmp(o->full, "i_techn:", 8) || !session_owns(o)) continue;
+        alignas(16) char rec[X_SIZE + 8] = {};
+        float *f = (float *)rec;
+        memcpy(f, (char *)o + UNIT_POS, 12);
+        f[0] += 6;
+        f[3] = 1;
+        f[5] = -1;
+        f[9] = 1;
+        *(int *)(rec + 0x38) = -1;
+        *(void **)(rec + X_DESC1) = weapon;
+        *(void **)(rec + X_DESC2) = ammo;
+        mp_log("test: mine - one goes off 6 m from %s at %.1f %.1f (its weapon's number %d)", o->full, f[0], f[2], (int)desc_id(weapon));
+        ((Explode)(*(void ***)g_shellphys)[4])(g_shellphys, rec);
+        done++;
+    }
+    if (!done) mp_log("test: mine - this player has no vehicle");
 }
 
 // Tests: n flares go up over the other player's units, through the engine's own flare function (divisions
@@ -729,7 +767,7 @@ static void test_flares(ObjMan *om)
     void **vt = *(void ***)g_divisions;
     for (u32 squad : session_own_squads()) {
         char *sq = ((char *(*)(void *, u32))vt[11])(g_divisions, squad);
-        if (!readable(sq, BF(0x440, 0x560, 0x580))) continue;
+        if (!readable(sq, BF(0x440, 0x560, 0x5a0))) continue;
         u32 side = *(u32 *)(sq + 0x60);
         for (int i = 0; i < n; i++) {
             alignas(16) float pos[4] = { centre[0] + 20.0f * i, centre[1] + 1, centre[2], 0 }, dir[4] = { 4.0f + i, 35, 6.0f - i, 0 };
@@ -748,6 +786,7 @@ void shots_sim_step(ObjMan *om)
     g_last_step = GetTickCount();
     if (g_test_rounds) test_artillery(om);
     if (g_test_blowup) test_blowup(om);
+    if (g_test_mines) test_mines(om);
     if (g_test_flares) test_flares(om);
     extras_in();
     if (g_in.empty()) return;

@@ -263,6 +263,8 @@ const ContentList *content_of(u32 player);
 void content_compare(u32 theirs, const char *name);                 // a battle: the other game's list hash (Hello / Welcome)
 bool content_differ(void);               // ... was another one
 const ContentList *session_peer_content(void);                      // host: the list of the player in its lobby (0: not known)                  // the other game's numbers can be translated
+u32 desc_number(ObjMan *om, void *description);     // a description's number, 0xffffffff for none
+void *desc_by_number(ObjMan *om, u32 number);       // and back, 0 for none
 u32 xlate_desc(u32 theirs);              // the other game's description number -> this game's
 #endif
 bool session_owns_squad(u32 id);         // a squad (or unit) id of a squad whose simulation this game decides
@@ -286,6 +288,7 @@ unsigned session_peer_force_cost(void);        // this game decides what a side 
 bool session_other_units_centre(float *out);     // tests: the middle of the units this game does not own
 void shots_test_flares(int n);           // tests: flares over this player's first squad
 void shots_test_blowup(int vehicles);   // tests: crews of this player's vehicles blow them up
+void shots_test_mines(int n);            // tests: mines of the map go off beside this player's vehicles
 void shots_test_artillery(int rounds, int kind);   // tests: this player's squads with off-map support call it in
 u32 session_phase(void);                 // battle phase here: 0 deployment, 1 initial orders, 2 battle, 3 over
 bool session_menu_open(void);            // the game's own ESC menu is open over the battle
@@ -347,6 +350,7 @@ void orders_test_selectable(void);        // tests: how many of this player's un
 void seats_sim_step(ObjMan *om, bool apply);    // apply: the other game's seats may be taken here now
 void seats_received(const ShotRec &s);   // ShotRec.kind 16
 void seats_reset(void);                  // a new connection: every seat is sent again
+bool seats_wanted(u64 soldier, u64 *vehicle, int *station);   // the seat the deciding game has him in (false: not known)
 void seats_report(void);
 void seats_test_list(void);               // tests: how many soldiers ride here, and a hash of who rides where
 void seats_test_move(int index);          // tests: the n-th seated soldier out of his seat; below 0: the last one back in
@@ -366,6 +370,7 @@ void mapobj_sim_step(ObjMan *om);
 void mapobj_received(const ShotRec &s);  // ShotRec.kind 18
 void mapobj_reset(void);                 // a new connection: every damaged object is sent again
 void mapobj_report(void);
+void *mapobj_mine_weapon(void);          // the weapon the map's mines go off with, 0 before the first step
 void mapobj_test_step(void);
 void mapobj_test_list(void);              // tests: how many map objects are damaged / destroyed here, and a hash
 void mapobj_test_list_all(void);          // tests: the same, and each damaged object (at most 120)

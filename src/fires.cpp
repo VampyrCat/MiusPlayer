@@ -29,7 +29,10 @@
 
 namespace {
 typedef u32 (*StartFire)(char *manager, char *desc, const char *flame, const char *smoke, float f);
-enum { FIRE_KIND = 14, DESC = 0x30, NAME = 24 };
+// (what is sent of a fire's description: 0x30 bytes, all of it up to beta 26986554. 27507235 added a place within the node the
+//  fire hangs on, +0x30, and its flag, +0x40: read only for a fire on a node (+0x24), so none for one on open ground - but
+//  copied always, so what the joining game hands over has room for them, zero: DESC_ROOM)
+enum { FIRE_KIND = 14, DESC = 0x30, DESC_ROOM = 0x60, NAME = 24 };
 }
 static StartFire g_start;
 static void *g_vt_copy[48];
@@ -86,7 +89,7 @@ static void install(ObjMan *om)
     if (!g_enabled) { mp_log("fires: each game burns its own fires (MP_SYNC_FIRES=0)"); return; }
     Object *fm = engine_find(om, "i_fireman", "fireman");
     char *m = build_module("adv_game.codelib");
-    if (!fm || !m || (char *)fm->vtbl != m + BV(0x12eca0, 0x12eca0, 0x1df3b0, 0x20cba0) || (char *)fm->vtbl[3] != m + BV(0x90730, 0x90730, 0xe7c30, 0xfdb30)) {
+    if (!fm || !m || (char *)fm->vtbl != m + BV(0x12eca0, 0x12eca0, 0x1df3b0, 0x1f6e98) || (char *)fm->vtbl[3] != m + BV(0x90730, 0x90730, 0xe7c30, 0xf13e0)) {
         mp_log("fires: unknown game build (or no fire manager) - each game burns its own fires");
         return;
     }
@@ -115,7 +118,7 @@ void fires_received(const ShotRec &s, ObjMan *om)
 {
     if (!g_tried) install(om);
     if (!g_hooked || !g_start || session_role() == ROLE_HOST) return;
-    alignas(16) char desc[DESC + 16];
+    alignas(16) char desc[DESC_ROOM] = {};
     memcpy(desc, s.launch, DESC);
     char flame[NAME + 1] = "", smoke[NAME + 1] = "";
     memcpy(flame, s.launch + DESC, NAME);

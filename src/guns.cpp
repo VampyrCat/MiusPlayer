@@ -23,7 +23,11 @@
 #include <vector>
 
 namespace {
-enum { WPN_SIZE = 0x1d0, WPN_ANGLES = 0x12c, MAX_GUNS = 6, ROOM = 1150 };
+// (a weapon's record: 0x1d0 bytes, its two angles at +0x12c, in every build up to beta 26986554; 27507235 put 8 bytes in
+//  after +0xdc and 8 at the end)
+#define WPN_SIZE   BF(0x1d0, 0x1d0, 0x1e0)
+#define WPN_ANGLES BF(0x12c, 0x12c, 0x134)
+enum { MAX_GUNS = 6, ROOM = 1150 };
 struct GunAim { float prev[MAX_GUNS][2], cur[MAX_GUNS][2]; unsigned n; double at, interval; };
 struct GunSent { float a[MAX_GUNS][2]; unsigned n; DWORD when; };
 }
@@ -50,7 +54,7 @@ static bool on(void)
 static bool weapons(Object *o, char **arr, unsigned *n)
 {
     char *v = (char *)o;
-    size_t list = BF(0x1600, 0x1c20, 0x1c20);           // the array; its count 12 bytes on
+    size_t list = BF(0x1600, 0x1c20, 0x1d58);           // the array; its count 12 bytes on
     if (!readable(v + list, 16)) return false;
     *arr = *(char **)(v + list);
     *n = *(u32 *)(v + list + 0xc);

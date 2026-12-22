@@ -178,6 +178,25 @@ void xlate_received(const ShotRec &s, ObjMan *om)
     }
 }
 
+// A description's savegame number and back, as the records between the games carry it. The weapon of the map's mines is a
+// copy without a number in 27507235 (mapobj.cpp): a number of its own, which no description has.
+static const u32 MINE_WEAPON = 0xfffffffeu;
+
+u32 desc_number(ObjMan *om, void *p)
+{
+    if (!p || !om || !readable(p, 0x10)) return 0xffffffffu;
+    __try {
+        u32 n = ((u32 (*)(ObjMan *, void *))om->vtbl[OM_SLOT_DESC_ID])(om, p);
+        return n == 0xffffffffu && p == mapobj_mine_weapon() ? MINE_WEAPON : n;
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { return 0xffffffffu; }
+}
+
+void *desc_by_number(ObjMan *om, u32 number)
+{
+    if (number == MINE_WEAPON) return mapobj_mine_weapon();
+    return number == 0xffffffffu || !om ? 0 : ((void *(*)(ObjMan *, u32))om->vtbl[OM_SLOT_DESC_PTR])(om, number);
+}
+
 bool xlate_ready(void) { return g_ready; }
 bool xlate_differ(void) { return g_count_differ; }
 u32 xlate_desc(u32 theirs) { auto it = g_desc.find(theirs); return it == g_desc.end() ? theirs : it->second; }
@@ -210,8 +229,8 @@ void xlate_frame(ObjMan *om)
         char *shell = build_module("base_shell.codelib");
         void **vt = om->vtbl;
         // i_objman's vtable (63 slots in the 2024 builds, 62 in beta26; the copy holds more than either)
-        if (shell && (char *)vt == shell + BV(0x4ca10, 0x4ca10, 0xac840, 0xb2ee8) && (char *)vt[OM_SLOT_OBJECT_BY_PLACE] == shell + BV(0x98e0, 0x98e0, 0xd940, 0xdc00) &&
-            (char *)vt[OM_SLOT_DESC_PTR] == shell + BV(0x121d0, 0x121d0, 0x1da60, 0x1fc80)) {
+        if (shell && (char *)vt == shell + BV(0x4ca10, 0x4ca10, 0xac840, 0xb2d78) && (char *)vt[OM_SLOT_OBJECT_BY_PLACE] == shell + BV(0x98e0, 0x98e0, 0xd940, 0xdbe0) &&
+            (char *)vt[OM_SLOT_DESC_PTR] == shell + BV(0x121d0, 0x121d0, 0x1da60, 0x20310)) {
             memcpy(g_vtbl_copy, vt - 1, sizeof g_vtbl_copy);
             g_obj_by_place = (Lookup)vt[OM_SLOT_OBJECT_BY_PLACE];
             g_desc_by_num = (Lookup)vt[OM_SLOT_DESC_PTR];

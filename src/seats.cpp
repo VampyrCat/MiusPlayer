@@ -17,18 +17,18 @@
 #include <unordered_map>
 #include <vector>
 
-#define S_VEHICLE   BF(0x2388, 0x3110, 0x32d8)
+#define S_VEHICLE   BF(0x2388, 0x3110, 0x3588)
 #define S_VEHICLE2  BF(0x7d0, 0x800, 0x800)
-#define S_STATION   BF(0x1da4, 0x2568, 0x2588)
-#define S_LEAVING   BF(0x2297, 0x2fe3, 0x31a7)        // a leave is pending (+1: at once); the in-vehicle update carries it out
-#define V_STATIONS  BF(0x1900, 0x1f20, 0x1f20)
-#define V_COUNT     BF(0x190c, 0x1f2c, 0x1f2c)
-#define V_STATION   BF(0x140, 0x180, 0x180)
+#define S_STATION   BF(0x1da4, 0x2568, 0x2678)
+#define S_LEAVING   BF(0x2297, 0x2fe3, 0x3457)        // a leave is pending (+1: at once); the in-vehicle update carries it out
+#define V_STATIONS  BF(0x1900, 0x1f20, 0x2050)
+#define V_COUNT     BF(0x190c, 0x1f2c, 0x205c)
+#define V_STATION   BF(0x140, 0x180, 0x190)
 #define ST_SOLDIER  BF(0xc8, 0xe8, 0xe8)
 #define BOARD_SLOT  BF(195, 197, 197)
 #define UNSEAT_SLOT BF(185, 187, 187)
-#define BOARD_FN    BV(0x6f9f0, 0x6f980, 0xe6ab0, 0x1014b0)
-#define UNSEAT_FN   BV(0x85680, 0x85610, 0x10d7f0, 0x12b680)
+#define BOARD_FN    BV(0x6f9f0, 0x6f980, 0xe6ab0, 0x10f830)
+#define UNSEAT_FN   BV(0x85680, 0x85610, 0x10d7f0, 0x1383e0)
 
 namespace {
 enum { SEATS = 16, PER_REC = 7 };
@@ -326,6 +326,16 @@ void seats_received(const ShotRec &r)
         g_wanted[key] = s;
     }
     g_last_check = 0;           // look at once
+}
+
+// The seat the deciding game has a soldier in, as it last said (false: it has said nothing of him). Game thread.
+bool seats_wanted(u64 soldier, u64 *vehicle, int *station)
+{
+    auto it = g_wanted.find(soldier);
+    if (it == g_wanted.end()) return false;
+    *vehicle = it->second.vehicle;
+    *station = it->second.station;
+    return true;
 }
 
 // A new connection: every seat is sent again; what the other game asked for stays until it says otherwise.

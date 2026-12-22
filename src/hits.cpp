@@ -63,7 +63,7 @@ enum { H_AMMO = 0x68, H_DESC2 = 0x70, H_SHOOTER = 0x78, H_SIZE = 0x80, H_ROOM = 
 // hit by debris - the soldier's routine +0xcb890 reads it, and +0x5c, for its log line). The record a received hit
 // is carried out with is therefore H_ROOM bytes, zero beyond what was sent.
 #define SEED_VEHICLE BF(0xb64, 0xbd4, 0xbd4)
-#define SEED_SOLDIER BF(0x2768, 0x4670, 0x4880)
+#define SEED_SOLDIER BF(0x2768, 0x4670, 0x4bb0)
 
 // The hit's place (+0x00), the shell's direction (+0x10) and the surface's normal (+0x20; the vehicle's
 // hit routine turns place and normal into a mark, and the direction into an angle). They are in the
@@ -88,13 +88,8 @@ static void to_world(const char *unit, float *v, bool point)
     memcpy(v, w, sizeof w);
 }
 
-static u32 desc_id(void *p)
-{
-    if (!p || !readable(p, 0x10)) return 0xffffffffu;
-    __try { return ((u32 (*)(ObjMan *, void *))g_om->vtbl[OM_SLOT_DESC_ID])(g_om, p); }
-    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { return 0xffffffffu; }
-}
-static void *desc_ptr(u32 id) { return id == 0xffffffffu ? 0 : ((void *(*)(ObjMan *, u32))g_om->vtbl[OM_SLOT_DESC_PTR])(g_om, id); }
+static u32 desc_id(void *p) { return desc_number(g_om, p); }
+static void *desc_ptr(u32 id) { return desc_by_number(g_om, id); }
 
 static u64 unit_key_of(void *p)
 {
@@ -221,8 +216,8 @@ static void install(ObjMan *om)
     InitializeCriticalSection(&g_lock);
     // the classes' tables, their hit slot and what it holds (beta26: i_techn::vftable +0x15bda8 and i_human::vftable
     // +0x156768, read in IDA; their only references besides the tables are the unwind data, no direct calls)
-    size_t techn_vt = BV(0xc7790, 0xc7750, 0x189f58, 0x1bca00), human_vt = BV(0xc6518, 0xc64d8, 0x184d90, 0x1b6e90), slot = BF(81, 82, 82);
-    char *techn_fn = base + BV(0x43230, 0x43230, 0x6adc0, 0x77ad0), *human_fn = base + BV(0x66cc0, 0x66c90, 0xc2910, 0xda5e0);
+    size_t techn_vt = BV(0xc7790, 0xc7750, 0x189f58, 0x1c2ab0), human_vt = BV(0xc6518, 0xc64d8, 0x184d90, 0x1bd6b0), slot = BF(81, 82, 82);
+    char *techn_fn = base + BV(0x43230, 0x43230, 0x6adc0, 0x74820), *human_fn = base + BV(0x66cc0, 0x66c90, 0xc2910, 0xe4430);
     void **techn = (void **)(base + techn_vt) + slot, **human = (void **)(base + human_vt) + slot;
     if (!techn_vt || !human_vt || !slot || !readable(techn, 8) || !readable(human, 8) || *techn != techn_fn || *human != human_fn) {
         g_enabled = false;

@@ -51,13 +51,8 @@ static std::vector<ShotRec> g_from_threads;        // events made on another thr
 
 enum { STAT_EVENT = 13, FLAGS_SIZE = 0x54, HIT_SIZE_MAX = 0xd0, HIT_AMMO = 0x30, HIT_DESC2 = 0x38, HIT_PART = 0x94, HIT_VICTIM = 0x9c };
 
-static u32 desc_id(void *p)
-{
-    if (!p || !g_om || !readable(p, 0x10)) return 0xffffffffu;
-    __try { return ((u32 (*)(ObjMan *, void *))g_om->vtbl[OM_SLOT_DESC_ID])(g_om, p); }
-    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { return 0xffffffffu; }
-}
-static void *desc_ptr(u32 id) { return id == 0xffffffffu || !g_om ? 0 : ((void *(*)(ObjMan *, u32))g_om->vtbl[OM_SLOT_DESC_PTR])(g_om, id); }
+static u32 desc_id(void *p) { return desc_number(g_om, p); }
+static void *desc_ptr(u32 id) { return desc_by_number(g_om, id); }
 
 static bool active(void)
 {
@@ -164,9 +159,9 @@ void stats_install(ObjMan *om)
     char v[8];
     if (GetEnvironmentVariableA("MP_SYNC_STATS", v, sizeof v)) g_enabled = atoi(v) != 0;
     if (!g_enabled) { mp_log("stats: each game counts its own battle statistics (MP_SYNC_STATS=0)"); return; }
-    void **vt = (void **)(base + BV(0x12df90, 0x12df90, 0x1dcdb0, 0x208be0));
-    if (!readable(vt, 0x50) || vt[3] != base + BV(0x68080, 0x68080, 0xaa230, 0xbbd70) || vt[4] != base + BV(0x683e0, 0x683e0, 0xaa670, 0xbc1b0) ||
-        vt[6] != base + BV(0x68540, 0x68540, 0xaa7d0, 0xbc310) || vt[7] != base + BV(0x68560, 0x68560, 0xaa7f0, 0xbc330) || vt[8] != base + BV(0x68700, 0x68700, 0xaa980, 0xbc4c0)) {
+    void **vt = (void **)(base + BV(0x12df90, 0x12df90, 0x1dcdb0, 0x1f4710));
+    if (!readable(vt, 0x50) || vt[3] != base + BV(0x68080, 0x68080, 0xaa230, 0xb2320) || vt[4] != base + BV(0x683e0, 0x683e0, 0xaa670, 0xb2760) ||
+        vt[6] != base + BV(0x68540, 0x68540, 0xaa7d0, 0xb28c0) || vt[7] != base + BV(0x68560, 0x68560, 0xaa7f0, 0xb28e0) || vt[8] != base + BV(0x68700, 0x68700, 0xaa980, 0xb2a70)) {
         g_enabled = false;
         mp_log("stats: unknown game build, each game counts its own battle statistics");
         return;

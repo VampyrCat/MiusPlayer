@@ -2,6 +2,22 @@
 
 Every release of MiusPlayer. Both players need the same network version; the launcher keeps the mod up to date.
 
+## 2.8.10 - 2026-12-22 (network 34 - plays with 2.8.9)
+- Steam's new build (public-27507235, the default branch since 2026-12-19 and the beta branch since 2026-12-18) is
+  supported. Without this version the mod stays off in an updated game. It takes the place of the beta of 2026-11-28
+  (26986554), which Steam no longer serves; the default branch's build before it (26834468) and the two 2024 builds
+  are supported as before. Both players need the same build of the game.
+- Add-ons: 2.8.9's fix for players with other add-ons (DLC, Steam Workshop items) did nothing on the beta of
+  2026-11-28; it works on the new build.
+- Battles, fixed: in the joining player's game the crews of guns, mortars and machine guns could leave their weapons
+  and wander off - in a player's battle the crews of his 122 mm howitzers and 82 mm mortars ran hundreds of metres,
+  some into the enemy's lines - while in the host's game, which decides the battle, they stayed at their weapons. A
+  crewman who leaves his place by his weapon (to fetch shells, to take cover from fire) is now shown where the host's
+  game has him, so he comes back to his gun in both games - and a crew that carries or rolls its weapon along stays
+  with it.
+- Only the joining player's game changes and nothing on the wire: a player of 2.8.10 can play with one of 2.8.9 (the
+  fix works when the JOINING player has 2.8.10).
+
 ## 2.8.9 - 2026-12-13 (network 34 - both players need 2.8.9)
 - Battles, fixed: when the two players' games had other add-ons - a DLC one of them does not own, Steam Workshop
   items only one of them has subscribed to - the joining player saw little of the host's fight: no gunfire sounds,

@@ -35,11 +35,12 @@
 #include <unordered_map>
 #include <vector>
 
-#define OR_VTABLE  BV(0xe5110, 0xe5108, 0x1700a0, 0x1739d8)
-#define OBJ_HIT_FN BV(0xaea00, 0xae910, 0x100450, 0x1037b0)
-#define OBJ_BOUNDS BV(0xb5580, 0xb5490, 0x1077f0, 0x10ab60)
-#define OR_POOL    BF(792, 880, 880)
-#define OR_STORED  BF(2624, 2832, 2832)
+#define OR_VTABLE  BV(0xe5110, 0xe5108, 0x1700a0, 0x188100)
+#define OBJ_HIT_FN BV(0xaea00, 0xae910, 0x100450, 0x1172f0)
+#define OBJ_BOUNDS BV(0xb5580, 0xb5490, 0x1077f0, 0x11e8a0)
+#define OR_POOL    BF(792, 880, 1216)
+#define OR_STORED  BF(2624, 2832, 3168)
+#define OR_MINE_WEAPON BF(464, 464, 768)
 enum {
     OR_SCENE = 256, OR_ELEM = 272, OR_SLOT_ACTIVE = 4, OR_SLOT_DESTROYED = 15, STORED_SIZE = 48,
     OE_MATRIX = 16, OE_OWNER = 128, OE_HITFN = 136, OE_TYPE = 144, OE_BODY = 152, OE_INDEX = 168, OE_ID = 216, OE_LEVEL = 220,
@@ -67,6 +68,10 @@ static u32 g_index_n;
 static DWORD g_index_at;
 static std::vector<unsigned char> g_in;         // joining game: the host's objects waiting for a step
 static u64 g_stat_hits, g_stat_looked, g_stat_sent, g_stat_rx, g_stat_collapsed, g_stat_hidden, g_stat_moved, g_stat_health, g_stat_unknown, g_stat_dropped, g_stat_stored;
+
+// The weapon the map's mines go off with: the engine's "GREN_TR". Up to 26834468 it is that very description; 27507235
+// has a copy of it in the object manager itself, named "MINE", which is in no list - it has no number (xlate.cpp).
+void *mapobj_mine_weapon(void) { return g_orender ? *(void **)(g_orender + OR_MINE_WEAPON) : 0; }
 
 static bool pool(char **base, u32 *n)
 {

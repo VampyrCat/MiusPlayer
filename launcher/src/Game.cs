@@ -167,15 +167,16 @@ namespace MiusPlayer
         public static readonly KnownBuild[] Known = {
             new KnownBuild("public_beta-16070931", "older Steam beta build", 0x670d5899, 0x670d5943),
             new KnownBuild("public-15814271", "older Steam default build", 0x66ed7c47, 0x66f2d70e),
-            // Steam's beta branch from 2026-11-21 20:55 and its DEFAULT branch since 2026-11-22 17:34 (it replaced
+            // Steam's beta branch from 2026-11-21 20:55 and its DEFAULT branch from 2026-11-22 17:34 to 2026-12-19 (it replaced
             // public-15814271 there; on the beta branch it had replaced public_beta-26779327, 0x6afeaeb4 / 0x6afeae9d, of
             // 2026-11-19 11:05, which had replaced public_beta-26768241, 0x6afe0678 / 0x6afe0660, of 2026-11-19 01:53,
             // public_beta-26744384, 0x6afce297 / 0x6afce286, of 2026-11-18, public_beta-26665733, 0x6af84458 / 0x6af8443f,
             // of 2026-11-14, public_beta-26514238, 0x6aefc0ff / 0x6aefc0f2, of 2026-11-08 and public_beta-26494568,
             // 0x6aee3958 / 0x6aee394a)
-            new KnownBuild("public_beta-26834468", "Steam default branch", 0x6b01a91e, 0x6b01a90b),
-            // Steam's beta branch since 2026-11-23 03:33
-            new KnownBuild("public_beta-26986554", "Steam beta branch", 0x6b0a2195, 0x6b0a2168),
+            new KnownBuild("public_beta-26834468", "older Steam default build", 0x6b01a91e, 0x6b01a90b),
+            // Steam's beta branch since 2026-12-18 16:45 and its DEFAULT branch since 2026-12-19 20:03 (it took the place
+            // of public_beta-26986554, 0x6b0a2195 / 0x6b0a2168, the beta of 2026-11-28)
+            new KnownBuild("public-27507235", "Steam default branch", 0x6b253d6f, 0x6b253d4b),
         };
 
         public static KnownBuild Find(uint shell, uint main)
