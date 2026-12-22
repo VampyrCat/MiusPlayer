@@ -2,11 +2,13 @@
 // library (and that library's appmanifest), finding it through Steam, and whether the game is running.
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using Microsoft.Win32;
 
 namespace MiusPlayer
@@ -70,28 +72,64 @@ namespace MiusPlayer
             return rel.Replace('\\', '/');
         }
 
-        // Writes a file through a temporary next to it, so a failed write never leaves half a file.
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool MoveFileEx(string from, string to, uint flags);
+
+        // Writes a file through a temporary next to it, so a failed write never leaves half a file - and leaves the old
+        // file where it was: the new one takes its place in one step. A virus scanner may hold a file that has just been
+        // written for a moment: tried for half a second.
         public static void WriteFileSafe(string path, byte[] data)
         {
             string dir = Path.GetDirectoryName(path);
             if (!Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
             string tmp = path + ".mp_new";
-            File.WriteAllBytes(tmp, data);
             try
             {
+                File.WriteAllBytes(tmp, data);
                 if (File.Exists(path))
-                {
                     File.SetAttributes(path, FileAttributes.Normal);
-                    File.Delete(path);
+                for (int i = 0; !MoveFileEx(tmp, path, 1 /* replace the old one */); i++)
+                {
+                    int why = Marshal.GetLastWin32Error();
+                    if (i < 10 && (why == 5 || why == 32))          // (access denied, in use: may pass)
+                        Thread.Sleep(50);
+                    else if (File.Exists(path) && ReplaceAside(tmp, path))
+                        break;
+                    else
+                        throw new IOException(Path.GetFileName(path) + " could not be replaced: " + new Win32Exception(why).Message + ".");
                 }
-                File.Move(tmp, path);
             }
             catch
             {
-                try { File.Delete(tmp); } catch (Exception) { }
+                TryDeleteFile(tmp);
                 throw;
             }
+        }
+
+        // A file that another program holds open, but lets go to another name: the old one is put aside, and back again
+        // when the new one cannot take its place.
+        static bool ReplaceAside(string fresh, string path)
+        {
+            string aside = path + ".mp_old";
+            TryDeleteFile(aside);
+            if (!MoveFileEx(path, aside, 0))
+                return false;
+            if (!MoveFileEx(fresh, path, 0))
+            {
+                MoveFileEx(aside, path, 0);
+                return false;
+            }
+            TryDeleteFile(aside);
+            return true;
+        }
+
+        // For temporary files: one that cannot be deleted now is no reason to stop, it is written over next time.
+        public static void TryDeleteFile(string path)
+        {
+            try { DeleteFile(path); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         public static void DeleteFile(string path)
@@ -347,7 +385,7 @@ namespace MiusPlayer
                         }
                     }
                 }
-                catch (Exception) { }
+                catch (Exception) { }           // (a key this player may not read, or no path in it: the next place)
             }
             return null;
         }
@@ -385,7 +423,7 @@ namespace MiusPlayer
                         if (!seen && Directory.Exists(full))
                             libs.Add(full);
                     }
-                    catch (Exception) { }
+                    catch (Exception) { }       // (a library that is not a path here, on a drive that is gone: left out)
                 }
             }
             return libs;
@@ -497,7 +535,7 @@ namespace MiusPlayer
                             r.Add(rp);
                         }
                     }
-                    catch (Exception) { }
+                    catch (Exception) { }       // (the program has ended meanwhile)
                     finally { p.Dispose(); }
                 }
             }
@@ -526,6 +564,7 @@ namespace MiusPlayer
         public bool LegacyMod;         // an older multiplayer version without a record
         public string PackageEnabled;  // "mpmod1"/"mpmod2" when that package says it is enabled here
         public string FlatdataSha;
+        public string FlatdataError;   // programs.flatdata there but unreadable: a game update cannot be told by it
 
         public string BuildLabel { get { return Build != null ? Build.Label : null; } }
 
@@ -562,7 +601,7 @@ namespace MiusPlayer
             g.Steam = MiusPlayer.Steam.InfoFor(g.Dir);
             string flat = Path.Combine(g.Dir, @"root\programs.flatdata");
             try { if (File.Exists(flat)) g.FlatdataSha = Util.Sha256File(flat); }
-            catch (Exception) { }
+            catch (Exception e) { g.FlatdataError = e.Message; }
             string rec = Path.Combine(g.Dir, InstallRecord.FileName);
             if (File.Exists(rec))
             {

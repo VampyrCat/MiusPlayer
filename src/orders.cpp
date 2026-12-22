@@ -130,7 +130,7 @@ static void log_order(const char *who, const char *record, const EngList *units,
 {
     u32 kind = *(const u32 *)(record + 0x28);
     const float *f = (const float *)record;
-    char what[256] = "";
+    char what[280] = "";
     int n = 0;
     for (u32 i = 0; units && i < units->count && i < 4 && n < 200; i++) {
         u64 key;

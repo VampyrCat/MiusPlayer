@@ -197,7 +197,7 @@ namespace MiusPlayer
                 if (File.Exists(tac) && Contains(File.ReadAllBytes(tac), Encoding.ASCII.GetBytes("basic_network.codelib")))
                     return true;
             }
-            catch (Exception) { }
+            catch (Exception) { }               // (not readable: it does not show an older version)
             return false;
         }
 
@@ -378,9 +378,14 @@ namespace MiusPlayer
                         if (rec.FindFile(f.Path) == null && File.Exists(Abs(g.Dir, f.Path)))
                             rec.Files.Add(f);
                 rec.Complete = false;
-                try { rec.Save(recPath); } catch (Exception) { }
-                throw new InstallException(ExitCodes.Failed, "A file could not be written into the game folder: " + e.Message
-                    + " The mod may be only partly installed now: install again to complete it, or uninstall to remove it.");
+                string next = " The mod may be only partly installed now: install again to complete it, or uninstall to remove it.";
+                try { rec.Save(recPath); }
+                catch (Exception e2)
+                {
+                    next = " The list of the mod's files could not be written either (" + e2.Message
+                        + "): the mod may be only partly installed now, install again before you uninstall.";
+                }
+                throw new InstallException(ExitCodes.Failed, "A file could not be written into the game folder: " + e.Message + next);
             }
         }
 

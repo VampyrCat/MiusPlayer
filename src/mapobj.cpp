@@ -82,7 +82,6 @@ static bool pool(char **base, u32 *n)
 }
 
 // (a time that is 0 is due at once: compared as a difference, so that it holds past 24.8 days of the PC running)
-static bool due(DWORD now, DWORD at) { return !at || (int)(now - at) >= 0; }
 
 static bool ready(void) { return g_ok && session_connected() && session_versus_or_coop() && session_host_auth(); }
 static bool joining(void) { return ready() && session_role() == ROLE_JOIN; }
@@ -198,6 +197,7 @@ static void host_scan(DWORD now)
                 else ++it;
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
+            mp_fault("watching the map objects that were hit");
             g_watch.clear();
         }
     }
@@ -211,6 +211,7 @@ static void host_scan(DWORD now)
     __try {
         for (u32 i = g_scan_pos; i < end; i++) look_at(base, i, g_full, r, k);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        mp_fault("going through the map's objects");
     }
     send_rec(r, k);
     g_scan_pos = end < n ? end : 0;
@@ -332,6 +333,7 @@ static void apply_one(const unsigned char *e)
             g_stat_health++;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        mp_fault("carrying out the host's damage to map objects");
         g_applying = false;
     }
 }
@@ -420,6 +422,7 @@ static void demolish(u32 i, unsigned char *o)
         g_applying = true;
         g_hit(g_orender, i, &h);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        mp_fault("in the test that demolishes a map object");
     }
     g_applying = false;
     mp_log("test: demolish - object %u (id %08x, kind %d) at %.0f %.0f: state %02x level %u health %.0f", i, *(u32 *)(o + OE_ID),
@@ -435,7 +438,8 @@ void mapobj_test_step(void)
         u32 i = demolish_find(base, n, g_test_arg);
         if (i < n) demolish(i, (unsigned char *)base + (size_t)i * OR_ELEM);
         else mp_log("test: demolish - no destructible object number %d here", g_test_arg);
-    }    if (LONG how = InterlockedExchange(&g_test_list, 0)) {
+    }
+    if (LONG how = InterlockedExchange(&g_test_list, 0)) {
         u32 damaged = 0, destroyed = 0, h = 2166136261u, listed = 0;
         __try {
             for (u32 i = 0; i < n; i++) {
@@ -455,6 +459,7 @@ void mapobj_test_step(void)
                 for (unsigned char b : rec) { h ^= b; h *= 16777619u; }
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
+            mp_fault("in the test that lists the map's objects");
         }
         mp_log("test: objects - %u of %u map objects damaged here, %u destroyed, hash %08x", damaged, n, destroyed, h);
     }

@@ -23,6 +23,7 @@
 // doing the same; slot 3 copies 0xd0 bytes of the hit record (0xc8 before).
 #include "common.h"
 #include "build.h"
+#include "detour.h"
 #include "protocol.h"
 #include <string.h>
 #include <stdlib.h>
@@ -136,16 +137,6 @@ static void kill_hook(char *stat, Object *killer, Object *victim, unsigned char 
         if (killer && session_unit_key(killer, &k) && victim && session_unit_key(victim, &v)) send_event(7, 0, which, k, v, 0);
     }
     g_kill(stat, killer, victim, which);
-}
-
-static bool patch_slot(void **slot, void *expect, void *hook)
-{
-    if (*slot != expect) return false;
-    DWORD old;
-    if (!VirtualProtect(slot, 8, PAGE_READWRITE, &old)) return false;
-    *slot = hook;
-    VirtualProtect(slot, 8, old, &old);
-    return true;
 }
 
 void stats_install(ObjMan *om)

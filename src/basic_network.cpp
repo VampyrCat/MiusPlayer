@@ -56,6 +56,20 @@ void mp_log(const char *fmt, ...)
     LeaveCriticalSection(&g_cs);
 }
 
+// A fault in the engine's code or data that one of the module's guards (__except) has caught: that step is left out and the
+// game goes on. Said in the log the first three times at each place.
+void mp_fault(const char *where)
+{
+    static struct { void *volatile where; volatile LONG n; } places[24];
+    for (auto &p : places) {
+        void *had = InterlockedCompareExchangePointer(&p.where, (void *)where, 0);
+        if (had && had != (void *)where) continue;
+        LONG n = InterlockedIncrement(&p.n);
+        if (n <= 3) mp_log("guard: a fault was caught %s%s", where, n == 3 ? " (not said again)" : "");
+        return;
+    }
+}
+
 // Whether memory can be read: VirtualQuery, a call into the system - and one that takes as long as the region the
 // address lies in is large (the system walks the region's pages to tell its size): measured 55 microseconds a call
 // where the game keeps its units in one large region. The module asks it for every soldier and vehicle it looks at,
@@ -406,7 +420,8 @@ static void start_profiler_from_env(void)
     char v[8];
     if (!GetEnvironmentVariableA("MP_PROFILE", v, sizeof v)) return;
     HANDLE main_thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, GetCurrentThreadId());
-    if (main_thread) CloseHandle(CreateThread(0, 0, profile_thread, main_thread, 0, 0));
+    HANDLE profiler = main_thread ? CreateThread(0, 0, profile_thread, main_thread, 0, 0) : 0;
+    if (profiler) CloseHandle(profiler);
 }
 
 // ---------------------------------------------------------------- input isolation for the multiplayer menu

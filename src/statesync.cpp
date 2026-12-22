@@ -314,10 +314,9 @@ static void report(void)
         for (u32 b = 0; b < BINS; b++) changed += bins[b];
         if (!changed) continue;
         if (still) mp_log("state profile:   %s standing still:", names[c]);
-        if (!still)
-        mp_log("state profile: 5 s: %s: %llu checks, %llu unchanged; %llu new versions (%llu of still units), %.1f KB/s of difference (%.1f KB/s still), %.0f bytes a state",
-               names[c], k.checks, k.same, k.versions, k.still_versions, k.delta / 5120.0, k.still_delta / 5120.0,
-               k.versions ? (double)k.size / k.versions : 0.0);
+        else mp_log("state profile: 5 s: %s: %llu checks, %llu unchanged; %llu new versions (%llu of still units), %.1f KB/s of difference (%.1f KB/s still), %.0f bytes a state",
+                    names[c], k.checks, k.same, k.versions, k.still_versions, k.delta / 5120.0, k.still_delta / 5120.0,
+                    k.versions ? (double)k.size / k.versions : 0.0);
         u32 top[16] = { 0 };
         u64 versions = still ? k.still_versions : k.versions;
         for (int t = 0; t < (still ? 16 : 6); t++) {
@@ -386,8 +385,8 @@ static void owner_frame(Owner &o, int ch, ObjMan *om, DWORD now, bool (*owns)(Ob
             bool newly = seen && !t.seen && t.checked;
             t.seen = seen;
             const float *p = (const float *)((char *)obj + UNIT_POS);
-            float dx = p[0] - t.pos[0], dz = p[2] - t.pos[2], dt = (now - t.checked) / 1000.0f;
-            bool still = t.checked && dt > 0 && dx * dx + dz * dz < 0.09f * dt * dt;
+            float dx = p[0] - t.pos[0], dz = p[2] - t.pos[2], since = (now - t.checked) / 1000.0f;
+            bool still = t.checked && since > 0 && dx * dx + dz * dz < 0.09f * since * since;
             if (!newly) {
                 if (!seen && unseen_ms > 0) every = max(every, (DWORD)unseen_ms);
                 else if (still && still_ms > 0) every = max(every, (DWORD)still_ms);

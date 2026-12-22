@@ -229,6 +229,7 @@ static void make_break(const ShotRec &s)
         *(u32 *)((char *)o + V_TRACK_FLAG1) = 0;           // (as the break's callers do)
         g_stat_breaks_made++;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        mp_fault("breaking a vehicle's track");
     }
     g_trk_applying = false;
     g_trk_made[s.shooter ^ ((u64)s.ammo << 56)] = GetTickCount();

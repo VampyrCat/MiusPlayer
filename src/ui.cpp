@@ -65,7 +65,7 @@ static bool key_pressed(int vk)
 }
 
 static bool g_cease_hot;         // the mouse is on the ESC menu's CEASEFIRE button
-bool ui_blocks_input(void) { return g_screen != SCR_NONE || chat_is_open() || g_button_hot || g_map_button_hot || g_map_busy || g_cease_hot || GetTickCount() < g_block_until; }
+bool ui_blocks_input(void) { return g_screen != SCR_NONE || chat_is_open() || g_button_hot || g_map_button_hot || g_map_busy || g_cease_hot || !due(GetTickCount(), g_block_until); }
 // The player panel (bottom left, see draw_panel): open (the list of players shown), the mouse on it, a press that
 // began on it / elsewhere, hidden with Ctrl+Backspace where the game has no hidden interface of its own to follow.
 static bool g_panel_open, g_panel_hot, g_panel_press, g_game_press, g_own_hidden;
@@ -106,14 +106,6 @@ static size_t mc_picks(void)  { return BF(0x1a74, 0x1af4, 0x1c14); }   // the pl
 static size_t mc_spec(void)   { return BF(0x1950, 0x19d0, 0x1af0); }   // -> the setup: +0x308 own side, +0x30c enemy (beta26 +0x5e120)
 // (beta 26986554: the controller's fields +0x68 from about +0x990, +0x70 from about +0xa80 to +0x13e0, +0xc0 from about
 // +0x19d0 - read in the routines that use them, the same code with the new offsets)
-
-static void *menu_controller(ObjMan *om)
-{
-    Object *og = engine_find(om, "i_opgame", "opgame");
-    if (!og) return 0;
-    void *c = *(void **)((char *)og + 0x100);
-    return readable(c, mc_screen() + 8) ? c : 0;
-}
 
 static int menu_screen(ObjMan *om)
 {
@@ -633,19 +625,8 @@ static DWORD g_slots_read;
 
 static bool profile_dir(char *out, size_t size)
 {
-    char path[MAX_PATH], text[512] = "", id[64] = "cloud";
-    sprintf_s(path, "%s\\users\\profiles\\cur_profile.engcfg", g_root);
-    FILE *f = 0;
-    if (!fopen_s(&f, path, "rb") && f) {
-        text[fread(text, 1, sizeof text - 1, f)] = 0;
-        fclose(f);
-        const char *p = strstr(text, "cur_id");
-        if (p && (p = strchr(p, '='))) {
-            for (p++; *p == ' ' || *p == '\t'; p++) {}
-            size_t k = strcspn(p, ";\r\n");
-            if (k && k < sizeof id) { memcpy(id, p, k); id[k] = 0; }
-        }
-    }
+    char id[64] = "cloud";
+    profile_value(g_root, "cur_id", id, sizeof id);
     sprintf_s(out, size, "%s\\users\\profiles\\%s", g_root, id);
     return true;
 }
@@ -662,6 +643,7 @@ static void read_slots(void)
     do {
         if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == '.' || fd.cFileName[0] == '_') continue;
         SaveSlot slot = {};
+        if (strlen(fd.cFileName) >= sizeof slot.name) continue;         // (not one of the module's folders)
         strncpy_s(slot.name, fd.cFileName, sizeof slot.name - 1);
         // newest operation save in the folder: its name and time describe the slot
         FILETIME best = {};
@@ -780,14 +762,7 @@ static BOOL WINAPI start_battle_hook(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTE
     sprintf_s(path, "%s\\%s", g_root, rel);
     sprintf_s(keep, "%s\\users\\mp_my_force.cfgpack", g_root);
     std::vector<unsigned char> b;
-    FILE *f = 0;
-    if (rel[0] && !fopen_s(&f, path, "rb") && f) {
-        fseek(f, 0, SEEK_END);
-        long n = ftell(f);
-        fseek(f, 0, SEEK_SET);
-        if (n > 0 && n < (16 << 20)) { b.resize(n); b.resize(fread(b.data(), 1, b.size(), f)); }
-        fclose(f);
-    }
+    if (!rel[0] || !read_file(path, b) || b.size() >= (16u << 20)) b.clear();
     unsigned side = force::player_side(b), squads = 0, units = 0, want = g_joiner.force_side;
     force::count(b, side, &squads, &units);
     char note[200];
@@ -795,11 +770,9 @@ static BOOL WINAPI start_battle_hook(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTE
         strcpy_s(note, "Your force could not be read - try CHOOSE MY FORCE again.");
     } else if (want && side != want) {
         sprintf_s(note, "That force is of the %s - choose one of the %s.", image::side_name(side), image::side_name(want));
-    } else if (fopen_s(&f, keep, "wb") || !f) {
+    } else if (!write_file(keep, b)) {
         strcpy_s(note, "Your force could not be kept (users folder).");
     } else {
-        fwrite(b.data(), 1, b.size(), f);
-        fclose(f);
         SetEnvironmentVariableA("MP_FORCE_FILE", keep);
         char cost[16];
         sprintf_s(cost, "%u", g_joiner.force_cost);
@@ -873,26 +846,7 @@ static void catch_battle_start(void)
         // (2024: 5 + 5 + 1 + 4 bytes of whole instructions; beta26: 2 + 7 + 7, push / sub rsp / cmp [rcx+1268h])
         g_skirmish = (SkirmishFn)install_detour(at, BF(15, 16, 16), skirmish_hook);
     }
-    if (g_real_create) return;
-    char *base = (char *)GetModuleHandleA("base_shell.codelib");
-    if (!base) return;
-    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
-    IMAGE_DATA_DIRECTORY &imp = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
-    if (!imp.VirtualAddress) return;
-    for (IMAGE_IMPORT_DESCRIPTOR *d = (IMAGE_IMPORT_DESCRIPTOR *)(base + imp.VirtualAddress); d->Name; d++) {
-        if (_stricmp(base + d->Name, "KERNEL32.dll") || !d->OriginalFirstThunk) continue;
-        IMAGE_THUNK_DATA *names = (IMAGE_THUNK_DATA *)(base + d->OriginalFirstThunk), *slots = (IMAGE_THUNK_DATA *)(base + d->FirstThunk);
-        for (; names->u1.AddressOfData; names++, slots++) {
-            if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) continue;
-            if (strcmp(((IMAGE_IMPORT_BY_NAME *)(base + names->u1.AddressOfData))->Name, "CreateProcessA")) continue;
-            DWORD old;
-            if (!VirtualProtect(&slots->u1.Function, 8, PAGE_READWRITE, &old)) return;
-            g_real_create = (CreateProcessFn)slots->u1.Function;
-            slots->u1.Function = (ULONGLONG)start_battle_hook;
-            VirtualProtect(&slots->u1.Function, 8, old, &old);
-            return;
-        }
-    }
+    if (!g_real_create) patch_import("base_shell.codelib", "KERNEL32.dll", "CreateProcessA", (void *)start_battle_hook, (void **)&g_real_create);
 }
 
 void ui_start(ObjMan *)
@@ -932,7 +886,7 @@ void ui_start(ObjMan *)
 void ui_frame(ObjMan *om)
 {
     g_frames++;
-    if (g_exit_at && GetTickCount() > g_exit_at) ExitProcess(0);
+    if (g_exit_at && due(GetTickCount(), g_exit_at)) ExitProcess(0);
     HWND win = main_window();
     bool focused = win && GetForegroundWindow() == win;
 
@@ -997,7 +951,7 @@ void ui_frame(ObjMan *om)
     static DWORD priced_at;
     bool on_skirmish = menu_screen(om) == 0x11;
     if (!on_skirmish) g_pick_known = false;
-    if (g_setup_restore_at && GetTickCount() >= g_setup_restore_at) { g_setup_restore_at = 0; session_restore_skirmish_setup(false); }
+    if (g_setup_restore_at && due(GetTickCount(), g_setup_restore_at)) { g_setup_restore_at = 0; session_restore_skirmish_setup(false); }
     if (GetTickCount() - priced_at >= 400 && on_skirmish) {
         priced_at = GetTickCount();
         unsigned cost = 0, side = 0, enemy = 0;
@@ -1546,7 +1500,7 @@ static void draw_ceasefire(void)
 // With MP_TEST=1 the module watches for out\mp_cmd_<pid>.txt containing "shot <name>" or "ready" and writes the frame
 // it has just drawn to out\<name>.bmp (half size). Tests use this instead of grabbing the desktop, so they
 // work whatever else is on screen and never capture other windows.
-static bool test_shot_request(char *name, size_t n)
+static bool test_shot_request(char *name, size_t room)
 {
     static int enabled = -1;
     if (enabled < 0) enabled = GetEnvironmentVariableA("MP_TEST", 0, 0) != 0;
@@ -1616,7 +1570,7 @@ static bool test_shot_request(char *name, size_t n)
     if (!strncmp(line, "mine", 4)) { shots_test_mines(atoi(line + 4)); return false; }
     if (!strncmp(line, "artillery", 9)) { int r = 0, k = 0; sscanf_s(line + 9, "%d %d", &r, &k); shots_test_artillery(r, k); return false; }
     if (!strncmp(line, "dig ", 4)) { int n = 0; float m = 0; if (sscanf_s(line + 4, "%d %f", &n, &m) == 2) trench_test_move(n, m); return false; }
-    return sscanf_s(line, "shot %63s", name, (unsigned)n) == 1;
+    return sscanf_s(line, "shot %63s", name, (unsigned)room) == 1;
 }
 
 static void save_frame(IDirect3DDevice9 *dev, const char *name)

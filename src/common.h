@@ -4,6 +4,10 @@
 #include "engine.h"
 
 void mp_log(const char *fmt, ...);
+void mp_fault(const char *where);        // a guard (__except) has caught a fault there: said in the log, three times at most
+// Is it time? `at` is a moment of GetTickCount set ahead (0: at once). By their difference: the counter starts again at 0
+// after 49.7 days - and runs on over a shutdown with Windows' fast start -, where now >= at would be wrong for weeks.
+inline bool due(DWORD now, DWORD at) { return !at || (int)(now - at) >= 0; }
 
 // Where the module's own time goes (milliseconds summed per part, reported by session.cpp every 5 s):
 //   double t = prof_now(); ...; t = prof_add(PROF_X, t); ...   (plain calls: usable in functions with __try)
@@ -119,6 +123,7 @@ bool session_owns(Object *o);            // this game is the one that decides wh
 u32 session_units_generation(void);      // changes whenever the units session_unit finds may have changed
 Object *session_unit(u64 key);           // unit by number (kind << 32 | id), 0 when this game has none
 bool session_unit_key(Object *o, u64 *key);
+void *menu_controller(ObjMan *om);       // the menus' and the operational map's controller (adv_opgame), 0 when there is none
 u64 session_battle_ms(void);             // battle time so far
 void session_drawn_probe(void);          // tests (MP_TEST_DRAWN=1): a moving unit's place at every drawn frame
 const char *session_local_ip(void);

@@ -2,6 +2,25 @@
 
 Every release of MiusPlayer. Both players need the same network version; the launcher keeps the mod up to date.
 
+## 2.8.11 - 2026-12-23 (network 34 - plays with 2.8.9 and 2.8.10)
+Nothing changes in how a battle or an operation plays. The mod's code was gone over for faults that show only now and
+then:
+- Files are written whole or not at all: an operation's save (at the end of a turn with both players' moves, and when
+  the host's map reaches the joining player), the battle about to be played, the ground files that come with it, a
+  force picked with CHOOSE MY FORCE. A full disk used to leave half a file in the old one's place; now the old file
+  stays, and the log says why.
+- Windows counts the milliseconds since it was started and begins again at 0 after 49.7 days (a shutdown with "fast
+  startup" does not end the count). Around that moment a turn could be waited for in vain, or the game take no clicks:
+  the mod's waits no longer stop there.
+- UPnP: when Windows cannot do it, the lobby says that the port has to be forwarded by hand - it went on saying
+  "opening" for as long as the lobby was open.
+- Joining: an address that is too long, or a port that is none, is answered with a message. The too long one closed
+  the game or mp_join.exe. A battle on a map whose folder has a very long name no longer closes the joining game.
+- The log names the place where a fault in the game's own data was caught and that step left out.
+- Launcher: a file it replaces (the module, its list of installed files, its settings) stays in place until the new
+  one is complete. It says when its settings cannot be read or saved, when the list of the mod's files could not be
+  written, and when it cannot tell whether Steam has updated the game.
+
 ## 2.8.10 - 2026-12-22 (network 34 - plays with 2.8.9)
 - Steam's new build (public-27507235, the default branch since 2026-12-19 and the beta branch since 2026-12-18) is
   supported. Without this version the mod stays off in an updated game. It takes the place of the beta of 2026-11-28

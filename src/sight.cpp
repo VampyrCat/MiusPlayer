@@ -156,6 +156,7 @@ static u32 collect(u32 side)
             }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        mp_fault("reading what each side sees");
     }
     return count;
 }
@@ -293,21 +294,21 @@ static void install(ObjMan *om)
     mp_log("sight: what each player sees of the enemy is the host's spotting - its list for the other player's side is sent and put in here");
 }
 
-static void send_list(void (*send)(const void *, int), const std::vector<SightEntry> &g_list, unsigned g_list_side)
+static void send_list(void (*send)(const void *, int), const std::vector<SightEntry> &list, unsigned side)
 {
-    unsigned parts = (unsigned)((g_list.size() + PER_PACKET - 1) / PER_PACKET);
+    unsigned parts = (unsigned)((list.size() + PER_PACKET - 1) / PER_PACKET);
     if (!parts) parts = 1;
     if (parts > MAX_PARTS) parts = MAX_PARTS;
     unsigned char buf[sizeof(SightHead) + PER_PACKET * sizeof(SightEntry)];
     for (unsigned p = 0; p < parts; p++) {
-        size_t from = (size_t)p * PER_PACKET, n = g_list.size() > from ? min((size_t)PER_PACKET, g_list.size() - from) : 0;
+        size_t from = (size_t)p * PER_PACKET, n = list.size() > from ? min((size_t)PER_PACKET, list.size() - from) : 0;
         SightHead *h = (SightHead *)buf;
         h->h = make_head(PKT_SIGHT, (int)n);
         h->seq = g_seq;
-        h->side = g_list_side;
+        h->side = side;
         h->part = (unsigned short)p;
         h->parts = (unsigned short)parts;
-        if (n) memcpy(buf + sizeof(SightHead), &g_list[from], n * sizeof(SightEntry));
+        if (n) memcpy(buf + sizeof(SightHead), &list[from], n * sizeof(SightEntry));
         send(buf, (int)(sizeof(SightHead) + n * sizeof(SightEntry)));
     }
     g_sent_at = GetTickCount();

@@ -103,7 +103,7 @@ namespace MiusPlayer
             autoBox.AutoSize = true;
             autoBox.Checked = settings.AutoUpdate;
             autoBox.Margin = new Padding(3, em / 2, 3, em / 4);
-            autoBox.CheckedChanged += delegate { settings.AutoUpdate = autoBox.Checked; settings.Save(); };
+            autoBox.CheckedChanged += delegate { settings.AutoUpdate = autoBox.Checked; SaveSettings(); };
             root.Controls.Add(autoBox);
 
             FlowLayoutPanel buttons = new FlowLayoutPanel();
@@ -197,7 +197,7 @@ namespace MiusPlayer
                 if (!IsDisposed && IsHandleCreated)
                     BeginInvoke(f);
             }
-            catch (InvalidOperationException) { }
+            catch (InvalidOperationException) { }       // (the window was closed between the test and the call)
         }
 
         void Log(string line)
@@ -241,9 +241,17 @@ namespace MiusPlayer
                     Log("found the game through Steam: " + dir);
             }
             SetGame(dir);
+            if (settings.Problem != null)
+                Log(settings.Problem);
             if (opt.SelfUpdated)
                 Log("the launcher was updated to " + Program.Version);
             StartCheck(true);
+        }
+
+        void SaveSettings()
+        {
+            if (!settings.Save())
+                Log(settings.Problem);
         }
 
         void SetGame(string dir)
@@ -253,6 +261,8 @@ namespace MiusPlayer
             {
                 try { game = GameInfo.Read(dir); }
                 catch (Exception e) { Log("could not read the game folder: " + e.Message); }
+                if (game != null && game.FlatdataError != null)
+                    Log("root\\programs.flatdata cannot be read (" + game.FlatdataError + "): whether Steam has updated the game since the install is not known");
             }
             gameBox.Text = game != null ? game.Dir : "";
             ShowState();
@@ -474,7 +484,7 @@ namespace MiusPlayer
                         // GitHub gave no digest: fetch the launcher to compare
                         string tmp = Path.Combine(GitHub.TempDir(), "MiusPlayerLauncher.check");
                         info.Launcher.Sha256 = GitHub.Download(info.Launcher, tmp, null);
-                        try { Util.DeleteFile(tmp); } catch (Exception) { }
+                        Util.TryDeleteFile(tmp);
                         d = SelfUpdate.Differs(info);
                     }
                     differs = d.HasValue && d.Value;
@@ -590,7 +600,7 @@ namespace MiusPlayer
                     return;
                 }
                 settings.GameDir = Util.FullDir(d.SelectedPath);
-                settings.Save();
+                SaveSettings();
                 SetGame(settings.GameDir);
                 Log("game folder: " + game.Dir);
                 if (opt.ZipPath == null && WantsPackage && pkg == null)

@@ -37,6 +37,7 @@ namespace MiusPlayer
     {
         public string GameDir;
         public bool AutoUpdate = true;
+        public string Problem;        // why the settings could not be read or saved, null when they were
         string path;
 
         public static string DefaultPath()
@@ -58,12 +59,14 @@ namespace MiusPlayer
                     if (au.HasValue) s.AutoUpdate = au.Value;
                 }
             }
-            catch (Exception) { }
+            catch (Exception e) { s.Problem = "the launcher's settings could not be read (" + s.path + "): " + e.Message; }
             return s;
         }
 
-        public void Save()
+        // False: not saved, Problem says why.
+        public bool Save()
         {
+            Problem = null;
             try
             {
                 JObj o = new JObj();
@@ -71,7 +74,8 @@ namespace MiusPlayer
                 o.Add("auto_update", AutoUpdate);
                 Util.WriteFileSafe(path, new UTF8Encoding(false).GetBytes(Json.Write(o)));
             }
-            catch (Exception) { }
+            catch (Exception e) { Problem = "the launcher's settings could not be saved (" + path + "): " + e.Message; }
+            return Problem == null;
         }
     }
 
@@ -137,7 +141,7 @@ namespace MiusPlayer
             }
             finally
             {
-                try { Util.DeleteFile(fresh); } catch (Exception) { }
+                Util.TryDeleteFile(fresh);
             }
         }
 
@@ -236,7 +240,7 @@ namespace MiusPlayer
             {
                 if (quiet) return Usage("--quiet needs one of --install, --update, --uninstall, --status");
                 SelfUpdate.CleanupOld();
-                try { SetProcessDPIAware(); } catch (Exception) { }
+                try { SetProcessDPIAware(); } catch (EntryPointNotFoundException) { }      // (Windows before Vista)
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.Run(new MainForm(opt, args));
@@ -354,6 +358,8 @@ namespace MiusPlayer
             else
                 Console.Out.WriteLine("installed: none" + (g.LegacyMod ? " (an older multiplayer version without a record is in the game)" : "")
                     + (g.RecordError != null ? " (mp_installed.json is damaged: " + g.RecordError + ")" : ""));
+            if (g.FlatdataError != null)
+                Console.Out.WriteLine("warning: root\\programs.flatdata cannot be read (" + g.FlatdataError + ")");
             if (g.PackageEnabled != null)
                 Console.Out.WriteLine("package: " + g.PackageEnabled + " is enabled in this game");
             List<RunningProcess> running = Processes.RunningIn(g.Dir, Processes.GameNames);

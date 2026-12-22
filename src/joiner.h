@@ -18,6 +18,7 @@
 #include "force.h"
 #include "content.h"
 #include "netsim.h"
+#include "files.h"
 
 // A host reached through Steam ("steam:<id>" in place of an address) instead of over UDP. The game's menu
 // puts its Steam functions here; the command-line launcher has none and cannot join that way.
@@ -138,6 +139,7 @@ struct Joiner {
         sim.init();
         sim.clear();
         error[0] = 0;
+        if (strlen(addr) >= sizeof address) return fail("That address is too long.");
         strcpy_s(address, addr);
         steam = !_strnicmp(addr, "steam:", 6);
         steam_id = steam ? _strtoui64(addr + 6, 0, 10) : 0;
@@ -146,7 +148,12 @@ struct Joiner {
         char name[128];
         strcpy_s(name, steam ? "127.0.0.1" : addr);        // (through Steam there is no address; the socket stays unused)
         unsigned short port = k_default_port;
-        if (char *colon = strchr(name, ':')) { *colon = 0; port = (unsigned short)atoi(colon + 1); }
+        if (char *colon = strchr(name, ':')) {
+            *colon = 0;
+            unsigned long typed = colon[1] ? strtoul(colon + 1, 0, 10) : k_default_port;
+            if (typed < 1 || typed > 65535) return fail("The port has to be a number from 1 to 65535.");
+            port = (unsigned short)typed;
+        }
         WSADATA wsa;
         WSAStartup(MAKEWORD(2, 2), &wsa);
         host = {};
@@ -401,7 +408,7 @@ struct Joiner {
     static bool operation_in(const char *dir, const char *campaign, const char *name, int depth)
     {
         char find[MAX_PATH], path[MAX_PATH];
-        sprintf_s(path, "%s\\shared\\camps\\%s\\%s.campack2", dir, campaign, name);
+        if (_snprintf_s(path, _TRUNCATE, "%s\\shared\\camps\\%s\\%s.campack2", dir, campaign, name) < 0) return false;
         if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) return true;
         if (depth <= 0) return false;
         WIN32_FIND_DATAA fd;
@@ -411,7 +418,7 @@ struct Joiner {
         bool found = false;
         do {
             if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == '.') continue;
-            if (sprintf_s(path, "%s\\%s", dir, fd.cFileName) > 0) found = operation_in(path, campaign, name, depth - 1);
+            if (_snprintf_s(path, _TRUNCATE, "%s\\%s", dir, fd.cFileName) > 0) found = operation_in(path, campaign, name, depth - 1);
         } while (!found && FindNextFileA(h, &fd));
         FindClose(h);
         return found;
@@ -428,19 +435,8 @@ struct Joiner {
     // put it in the profile as that operation's save and start the game straight on the operation's map.
     bool launch_map(const char *root)
     {
-        char path[MAX_PATH], keep[MAX_PATH], id[64] = "cloud", text[512] = "", cmd[1024];
-        sprintf_s(path, "%s\\users\\profiles\\cur_profile.engcfg", root);
-        FILE *f = 0;
-        if (!fopen_s(&f, path, "rb") && f) {
-            text[fread(text, 1, sizeof text - 1, f)] = 0;
-            fclose(f);
-            const char *p = strstr(text, "cur_id");
-            if (p && (p = strchr(p, '='))) {
-                for (p++; *p == ' ' || *p == '\t'; p++) {}
-                size_t k = strcspn(p, ";\r\n");
-                if (k && k < sizeof id) { memcpy(id, p, k); id[k] = 0; }
-            }
-        }
+        char path[MAX_PATH], keep[MAX_PATH], id[64] = "cloud", cmd[1024];
+        profile_value(root, "cur_id", id, sizeof id);
         std::string name = opsave::operation_name(image);
         std::string op = opsave::operation_id(map_file, name);
         if (op.empty()) return fail("The host's operation save could not be recognised.");
@@ -460,9 +456,7 @@ struct Joiner {
         CreateDirectoryA(keep, 0);
         sprintf_s(keep, "%s\\users\\mp_saves\\_replaced\\%s", root, map_file);
         if (GetFileAttributesA(keep) == INVALID_FILE_ATTRIBUTES) CopyFileA(path, keep, TRUE);
-        if (fopen_s(&f, path, "wb") || !f) return fail("Could not save the operation.");
-        fwrite(image.data(), 1, image.size(), f);
-        fclose(f);
+        if (!write_file(path, image)) return fail("Could not save the operation.");
         SetEnvironmentVariableA("MP_ROLE", "join");
         SetEnvironmentVariableA("MP_PEER", address);
         SetEnvironmentVariableA("MP_MAP", "1");
@@ -546,10 +540,7 @@ struct Joiner {
             pos += 4;
             if (pos + size > extras.size()) return false;
             sprintf_s(path, "%s\\%s", dir, name);
-            FILE *f = 0;
-            if (fopen_s(&f, path, "wb") || !f) return false;
-            fwrite(extras.data() + pos, 1, size, f);
-            fclose(f);
+            if (!write_file(path, extras.data() + pos, size)) return false;
             pos += size;
         }
         return true;
@@ -567,25 +558,12 @@ struct Joiner {
     // multiplayer module told to follow the host. `root` is the game folder.
     bool launch(const char *root)
     {
-        char path[MAX_PATH], id[64] = "cloud", text[512] = "", cmd[1024];
-        sprintf_s(path, "%s\\users\\profiles\\cur_profile.engcfg", root);
-        FILE *f = 0;
-        if (!fopen_s(&f, path, "rb") && f) {
-            text[fread(text, 1, sizeof text - 1, f)] = 0;
-            fclose(f);
-            const char *p = strstr(text, "cur_id");
-            if (p && (p = strchr(p, '='))) {
-                for (p++; *p == ' ' || *p == '\t'; p++) {}
-                size_t k = strcspn(p, ";\r\n");
-                if (k && k < sizeof id) { memcpy(id, p, k); id[k] = 0; }
-            }
-        }
+        char path[MAX_PATH], id[64] = "cloud", cmd[1024];
+        profile_value(root, "cur_id", id, sizeof id);
         // commanding the host's opponent: same battle, with the command of the two forces exchanged
         if (versus && !image::mirror(image)) return fail("The battle could not be prepared for your side.");
         sprintf_s(path, "%s\\%s", root, k_image_path);
-        if (fopen_s(&f, path, "wb") || !f) return fail("Could not save the battle.");
-        fwrite(image.data(), 1, image.size(), f);
-        fclose(f);
+        if (!write_file(path, image)) return fail("Could not save the battle.");
         SetEnvironmentVariableA("MP_ROLE", "join");
         SetEnvironmentVariableA("MP_PEER", address);
         // the add-ons of the host's battle: this battle leaves out the others (content.cpp; none known: it keeps them all)

@@ -28,6 +28,7 @@
 // soldier's routine goes on below a life of 0.5 there (it stops below 0.1): a soldier who is down can be hit again.
 #include "common.h"
 #include "build.h"
+#include "detour.h"
 #include "protocol.h"
 #include <math.h>
 #include <string.h>
@@ -190,16 +191,6 @@ static void apply(const ShotRec &s)
 void hits_received(const ShotRec &s)
 {
     if (g_wait.size() < 16384) g_wait.push_back(s);
-}
-
-static bool patch_slot(void **slot, void *expect, void *hook)
-{
-    if (*slot != expect) return false;
-    DWORD old;
-    if (!VirtualProtect(slot, 8, PAGE_READWRITE, &old)) return false;
-    *slot = hook;
-    VirtualProtect(slot, 8, old, &old);
-    return true;
 }
 
 static void install(ObjMan *om)

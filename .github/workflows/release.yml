@@ -23,7 +23,10 @@ jobs:
     env:
       SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
     steps:
-      - uses: actions/checkout@v4
+      # (the actions by the commit of the version named beside them: a tag can be moved to other code, a commit cannot)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Build the module and mp_join
         shell: cmd
@@ -52,14 +55,14 @@ jobs:
       - name: Upload the launcher to be signed
         id: unsigned
         if: steps.version.outputs.new == 'yes' && env.SIGNPATH_ORGANIZATION_ID != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: launcher-unsigned
           path: launcher/build/MiusPlayerLauncher.exe
 
       - name: Sign the launcher (SignPath - waits for the request to be approved)
         if: steps.unsigned.outcome == 'success'
-        uses: signpath/github-action-submit-signing-request@v3
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
           organization-id: '${{ vars.SIGNPATH_ORGANIZATION_ID }}'
@@ -86,7 +89,7 @@ jobs:
         run: .\tools\pack_release.ps1 -Out dist
 
       - name: Keep the build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: MiusPlayer
           path: dist/
@@ -96,9 +99,10 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           $ErrorActionPreference = "Continue"
-          $v = "${{ steps.version.outputs.version }}"
+          $v = $env:VERSION
           $builds = ((Get-Content release.json -Raw | ConvertFrom-Json).builds) -join ", "
           $shaExe = (Get-FileHash "dist\MiusPlayerLauncher.exe" -Algorithm SHA256).Hash
           $shaZip = (Get-FileHash "dist\MiusPlayer-$v.zip" -Algorithm SHA256).Hash

@@ -153,6 +153,7 @@ static void hold(void)
         }
         if (raw) (*(u32 *)((char *)g_tm + TM_CHANGES))++;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        mp_fault("carrying out who holds the ground");
         g_applying = false;
     }
 }

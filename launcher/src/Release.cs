@@ -303,7 +303,7 @@ namespace MiusPlayer
             }
             finally
             {
-                try { Util.DeleteFile(tmp); } catch (Exception) { }
+                Util.TryDeleteFile(tmp);
             }
         }
 
@@ -322,7 +322,7 @@ namespace MiusPlayer
             string path = Path.Combine(TempDir(), info.Zip.Name);
             Download(info.Zip, path, progress);
             try { return ReleasePackage.Load(path); }
-            finally { try { Util.DeleteFile(path); } catch (Exception) { } }
+            finally { Util.TryDeleteFile(path); }
         }
     }
 }

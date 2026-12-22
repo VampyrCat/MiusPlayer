@@ -961,19 +961,6 @@ void session_drawn_probe(void)
 }
 
 // ---------------------------------------------------------------- battle description
-static bool read_file(const char *path, std::vector<unsigned char> &out)
-{
-    FILE *f = 0;
-    if (fopen_s(&f, path, "rb") || !f) return false;
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    out.resize(n > 0 ? n : 0);
-    size_t got = n > 0 ? fread(out.data(), 1, n, f) : 0;
-    fclose(f);
-    return got == out.size() && n > 0;
-}
-
 // ---------------------------------------------------------------- the operation a battle belongs to
 // A battle's command line ends "<profiles folder>, <profile>, <campaign>:<operation>, <n>, <turn>" ("*:*, 0, 1"
 // for a battle that belongs to no operation). A battle of an operation reads, from its profile folder, the
@@ -1277,7 +1264,12 @@ static void find_local_ip(void)
 
 static DWORD WINAPI upnp_thread(LPVOID)
 {
-    if (FAILED(CoInitializeEx(0, COINIT_MULTITHREADED))) return 0;
+    HRESULT com = CoInitializeEx(0, COINIT_MULTITHREADED);
+    if (FAILED(com)) {
+        mp_log("net: UPnP cannot be used here (0x%08lx); internet play needs UDP %u forwarded by hand", com, g_port);
+        g_upnp_state = 3;
+        return 0;
+    }
     IUPnPNAT *nat = 0;
     IStaticPortMappingCollection *maps = 0;
     HRESULT hr = CoCreateInstance(__uuidof(UPnPNAT), 0, CLSCTX_ALL, __uuidof(IUPnPNAT), (void **)&nat);
@@ -1294,7 +1286,7 @@ static DWORD WINAPI upnp_thread(LPVOID)
         if (SUCCEEDED(hr)) {
             BSTR ext = 0;
             if (m && SUCCEEDED(m->get_ExternalIPAddress(&ext)) && ext) {
-                WideCharToMultiByte(CP_ACP, 0, ext, -1, g_external_ip, sizeof g_external_ip, 0, 0);
+                if (!WideCharToMultiByte(CP_ACP, 0, ext, -1, g_external_ip, sizeof g_external_ip, 0, 0)) g_external_ip[0] = 0;
                 SysFreeString(ext);
             }
             mp_log("net: UPnP mapped UDP %u (external address %s)", g_port, g_external_ip[0] ? g_external_ip : "unknown");
@@ -1310,6 +1302,14 @@ static DWORD WINAPI upnp_thread(LPVOID)
     if (nat) nat->Release();
     CoUninitialize();
     return 0;
+}
+
+static bool start_thread(LPTHREAD_START_ROUTINE routine, LPVOID arg)
+{
+    HANDLE t = CreateThread(0, 0, routine, arg, 0, 0);
+    if (!t) { mp_log("net: no thread could be started for UPnP (%lu)", GetLastError()); return false; }
+    CloseHandle(t);
+    return true;
 }
 
 // The player has switched UPnP off again: what this game had the router open is closed.
@@ -1381,7 +1381,7 @@ static void host_listen(void)
     if (g_upnp_on && g_upnp_port != g_port) {        // (the router is asked once for each port hosted on)
         g_upnp_port = g_port;
         g_upnp_state = 1;
-        CloseHandle(CreateThread(0, 0, upnp_thread, 0, 0, 0));
+        if (!start_thread(upnp_thread, 0)) g_upnp_state = 3;
     }
 }
 
@@ -1400,7 +1400,7 @@ void session_set_port(unsigned short port)
 void session_set_upnp(bool on)
 {
     if (!on && g_upnp_on && g_upnp_port && g_upnp_state == 2)
-        CloseHandle(CreateThread(0, 0, upnp_remove_thread, (LPVOID)(INT_PTR)g_upnp_port, 0, 0));
+        start_thread(upnp_remove_thread, (LPVOID)(INT_PTR)g_upnp_port);
     if (!on) { g_upnp_port = 0; g_upnp_state = 0; }
     g_upnp_on = on;
     SetEnvironmentVariableA("MP_UPNP", on ? "1" : 0);
@@ -1561,9 +1561,8 @@ void session_restore_skirmish_setup(bool forget)
     if (g_setup_backup.empty()) return;
     char path[MAX_PATH];
     profile_setup_path(path, sizeof path);
-    FILE *fp = 0;
-    if (!fopen_s(&fp, path, "wb") && fp) { fwrite(g_setup_backup.data(), 1, g_setup_backup.size(), fp); fclose(fp); }
-    if (forget) g_setup_backup.clear();
+    if (!write_file(path, g_setup_backup)) mp_log("ui: the profile's own Skirmish setup could not be put back (%lu)", GetLastError());
+    else if (forget) g_setup_backup.clear();
 }
 
 void session_preset_skirmish(unsigned own, unsigned enemy, unsigned year1, unsigned period1)
@@ -1584,10 +1583,8 @@ void session_preset_skirmish(unsigned own, unsigned enemy, unsigned year1, unsig
         image::put_u32(b.data(), at, f.value - f.minus);
         changed++;
     }
-    FILE *fp = 0;
-    if (!changed || fopen_s(&fp, path, "wb") || !fp) return;
-    fwrite(b.data(), 1, b.size(), fp);
-    fclose(fp);
+    if (!changed) return;
+    if (!write_file(path, b)) { mp_log("ui: CHOOSE MY FORCE - the Skirmish screen could not be set to the host's year and sides (%lu)", GetLastError()); return; }
     mp_log("ui: CHOOSE MY FORCE - the Skirmish screen is set to the host's year (%u) and season (%u), the %s against the %s",
            year1 ? year1 - 1 : 0, period1 ? period1 - 1 : 0, image::side_name(own), image::side_name(enemy));
 }
@@ -1667,10 +1664,7 @@ static void force_piece(const ImageData *d, int size)
     }
     char path[MAX_PATH];
     force_path(path, sizeof path);
-    FILE *f = 0;
-    if (fopen_s(&f, path, "wb") || !f) { mp_log("lobby: cannot keep the other player's force in %s", path); return; }
-    fwrite(his.data(), 1, his.size(), f);
-    fclose(f);
+    if (!write_file(path, his)) { mp_log("lobby: cannot keep the other player's force in %s (%lu)", path, GetLastError()); return; }
     SetEnvironmentVariableA("MP_PEER_FORCE", path);
     g_peer_force_hash = hash;
     g_peer_force_squads = squads;
@@ -1726,25 +1720,13 @@ void session_single_player(void)
 // ---------------------------------------------------------------- lobby decisions carried into the battle
 static void read_profile_name(void)
 {
-    char path[MAX_PATH], text[512] = "";
-    sprintf_s(path, "%s\\users\\profiles\\cur_profile.engcfg", g_root);
-    FILE *f = 0;
-    if (fopen_s(&f, path, "rb") || !f) return;
-    text[fread(text, 1, sizeof text - 1, f)] = 0;
-    fclose(f);
-    const char *p = strstr(text, "cur_profile");
-    if (p && (p = strchr(p, '='))) {
-        for (p++; *p == ' ' || *p == '\t'; p++) {}
+    char name[256];
+    if (profile_value(g_root, "cur_profile", name, sizeof name)) {
         size_t k = 0;
-        while (k < sizeof g_my_name - 1 && (isalnum((unsigned char)p[k]) || p[k] == '_' || p[k] == '-')) k++;
-        if (k) { memcpy(g_my_name, p, k); g_my_name[k] = 0; }
+        while (k < sizeof g_my_name - 1 && (isalnum((unsigned char)name[k]) || name[k] == '_' || name[k] == '-')) k++;
+        if (k) { memcpy(g_my_name, name, k); g_my_name[k] = 0; }
     }
-    p = strstr(text, "cur_id");
-    if (p && (p = strchr(p, '='))) {
-        for (p++; *p == ' ' || *p == '\t'; p++) {}
-        size_t k = strcspn(p, ";\r\n");
-        if (k && k < sizeof g_profile_id) { memcpy(g_profile_id, p, k); g_profile_id[k] = 0; }
-    }
+    profile_value(g_root, "cur_id", g_profile_id, sizeof g_profile_id);
 }
 
 // Skirmish or mission, sides swapped in the lobby: the host plays the force its battle setup calls the enemy. The
@@ -1786,13 +1768,8 @@ static void restart_battle(const std::vector<unsigned char> &battle, const std::
     char keep[MAX_PATH], was[8] = "";
     bool restarted = GetEnvironmentVariableA("MP_SWAPPED", was, sizeof was) != 0;
     sprintf_s(keep, "%s\\users\\mp_battle_setup.cfgpack", g_root);
-    FILE *f = 0;
-    if (fopen_s(&f, keep, "wb") || !f) { mp_log("lobby: cannot keep the battle setup in %s, playing the battle as it is", keep); return; }
-    fwrite(setup.data(), 1, setup.size(), f);
-    fclose(f);
-    if (fopen_s(&f, g_image_file, "wb") || !f) { mp_log("lobby: cannot rewrite the battle description, playing it as it is"); return; }
-    fwrite(battle.data(), 1, battle.size(), f);
-    fclose(f);
+    if (!write_file(keep, setup)) { mp_log("lobby: cannot keep the battle setup in %s (%lu), playing the battle as it is", keep, GetLastError()); return; }
+    if (!write_file(g_image_file, battle)) { mp_log("lobby: cannot rewrite the battle description (%lu), playing it as it is", GetLastError()); return; }
     SetEnvironmentVariableA("MP_BATTLE_SETUP", keep);
     SetEnvironmentVariableA("MP_SWAPPED", "1");
     std::string cmd = GetCommandLineA();
@@ -1803,7 +1780,7 @@ static void restart_battle(const std::vector<unsigned char> &battle, const std::
         ExitProcess(0);
     }
     mp_log("lobby: could not restart the battle (%lu), playing it as it is", GetLastError());
-    if (!fopen_s(&f, g_image_file, "wb") && f) { fwrite(g_image.data(), 1, g_image.size(), f); fclose(f); }
+    if (!write_file(g_image_file, g_image)) mp_log("lobby: the battle description could not be put back (%lu)", GetLastError());
     if (!restarted) { SetEnvironmentVariableA("MP_SWAPPED", 0); SetEnvironmentVariableA("MP_BATTLE_SETUP", 0); }
 }
 
@@ -1821,13 +1798,8 @@ void session_prepare_battle(const char *path)
     if (!make_battle(setup, battle)) return;
     char keep[MAX_PATH];
     sprintf_s(keep, "%s\\users\\mp_battle_setup.cfgpack", g_root);
-    FILE *f = 0;
-    if (fopen_s(&f, keep, "wb") || !f) { mp_log("lobby: cannot keep the battle setup in %s - the battle program makes the battle", keep); return; }
-    fwrite(setup.data(), 1, setup.size(), f);
-    fclose(f);
-    if (fopen_s(&f, path, "wb") || !f) { mp_log("lobby: cannot rewrite the battle description - the battle program makes the battle"); return; }
-    fwrite(battle.data(), 1, battle.size(), f);
-    fclose(f);
+    if (!write_file(keep, setup)) { mp_log("lobby: cannot keep the battle setup in %s (%lu) - the battle program makes the battle", keep, GetLastError()); return; }
+    if (!write_file(path, battle)) { mp_log("lobby: cannot rewrite the battle description (%lu) - the battle program makes the battle", GetLastError()); return; }
     SetEnvironmentVariableA("MP_BATTLE_SETUP", keep);
     SetEnvironmentVariableA("MP_SWAPPED", "1");
     char v[8];
@@ -1875,8 +1847,7 @@ static int copy_matching(const char *from, const char *to, const char *pattern)
     if (h == INVALID_HANDLE_VALUE) return 0;
     do {
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        sprintf_s(src, "%s\\%s", from, fd.cFileName);
-        sprintf_s(dst, "%s\\%s", to, fd.cFileName);
+        if (_snprintf_s(src, _TRUNCATE, "%s\\%s", from, fd.cFileName) < 0 || _snprintf_s(dst, _TRUNCATE, "%s\\%s", to, fd.cFileName) < 0) continue;
         if (CopyFileA(src, dst, FALSE)) n++;
     } while (FindNextFileA(h, &fd));
     FindClose(h);
@@ -1982,7 +1953,7 @@ static bool g_scouted;            // the other player's map: his own scouting ha
 #define OPC_SCREEN BF(0x1258, 0x1268, 0x1308)       // the menu screen: 0 main menu, 2 operations, 0x11 skirmish
 #define OPC_STAGE BF(0x1260, 0x1274, 0x1314)        // the turn's stage: 2 while its battles are fought
 #define OPC_QUICK_DATA BF(0x1360, 0x13e0, 0x1480)   // a quick battle's operation data, inside the controller (screen 0x11)
-static void *menu_controller_of(ObjMan *om)
+void *menu_controller(ObjMan *om)
 {
     Object *og = engine_find(om, "i_opgame", "opgame");
     if (!og) return 0;
@@ -2000,7 +1971,7 @@ static void *menu_controller_of(ObjMan *om)
 static void *operation_on_screen(ObjMan *om)
 {
     if (g_tactical) return 0;
-    char *c = (char *)menu_controller_of(om);
+    char *c = (char *)menu_controller(om);
     static int view0_only = -1;         // (tests: MP_TEST_VIEW0_ONLY=1 - the check of 2.8.4 and before)
     if (view0_only < 0) view0_only = GetEnvironmentVariableA("MP_TEST_VIEW0_ONLY", 0, 0) ? 1 : 0;
     if (!c || (*(int *)(c + OPC_SCREEN) != 0 && *(int *)(c + OPC_SCREEN) != 2) || (unsigned)*(int *)(c + OPC_MODE) > (view0_only ? 0u : 3u)) return 0;
@@ -2043,7 +2014,7 @@ static void joiner_scouting(ObjMan *om)
     static const unsigned char sig_b26[] = { 0x40, 0x53, 0x55, 0x56, 0x41, 0x55, 0x41, 0x57, 0x48, 0x81, 0xec, 0x90, 0x00, 0x00, 0x00, 0x48, 0x8b, 0x91, 0xd8, 0x01, 0x00, 0x00 };
     const unsigned char *sig = IS2026 ? sig_b26 : sig_old;
     char *pass = build_code("adv_opgame.codelib", BV(0x35540, 0x353e0, 0x35860, 0x35f60), sig, sizeof sig_old);
-    char *c = (char *)menu_controller_of(om), *op = (char *)operation_on_screen(om);
+    char *c = (char *)menu_controller(om), *op = (char *)operation_on_screen(om);
     if (!pass || !c || !op) { mp_log("map: unknown game build, scouting not worked out for this side"); return; }
     char *data = operation_data(op);
     char *spec = readable(data, OP_DATA_SPEC + 0x10) ? *(char **)(data + OP_DATA_SPEC) : 0;
@@ -2131,7 +2102,7 @@ static bool save_operation(ObjMan *om, std::vector<unsigned char> &out, char *fi
 // (+0x1260 == 2, OPC_STAGE).
 static bool battles_pending(ObjMan *om)
 {
-    char *c = (char *)menu_controller_of(om);
+    char *c = (char *)menu_controller(om);
     return c && OPC_STAGE && *(int *)(c + OPC_STAGE) == 2;
 }
 
@@ -2238,12 +2209,6 @@ static void host_merge_and_restart(ObjMan *om)
     profile_path(path, sizeof path, file);
     sprintf_s(keep, "%s.before_merge", path);
     CopyFileA(path, keep, FALSE);
-    FILE *f = 0;
-    if (id.empty() || fopen_s(&f, path, "wb") || !f) {
-        mp_log("map: cannot write the merged operation; ending the turn without %s's moves", peer);
-        end_turn_here(om);
-        return;
-    }
     // The turn is processed with both sides player-led (see opsave::all_player_led); who commands what
     // is put back afterwards from the sidecar, which is kept in a file across the restarts.
     char side[MAX_PATH];
@@ -2252,8 +2217,12 @@ static void host_merge_and_restart(ObjMan *om)
     sprintf_s(side, "%s\\users\\mp_saves\\_map_sidecar.txt", g_root);
     unsigned led = 0;
     if (opsave::write_sidecar(side, g_map_sidecar)) led = opsave::all_player_led(mine);
-    fwrite(mine.data(), 1, mine.size(), f);
-    fclose(f);
+    if (id.empty() || !write_file(path, mine)) {
+        mp_log("map: cannot write the merged operation (%lu); ending the turn without %s's moves", GetLastError(), peer);
+        DeleteFileA(side);
+        end_turn_here(om);
+        return;
+    }
     mp_log("map: %s's moves are in (%u orders, %u changed values, %u of his formations and groups player-led for the turn); restarting the operation to end the turn",
            peer, orders, groups, led);
     SetEnvironmentVariableA("MP_ENDTURN", "1");
@@ -2488,7 +2457,7 @@ static void end_turn_here(ObjMan *om)
     static const unsigned char sig_old[] = { 0x48, 0x8b, 0xc4, 0x44, 0x88, 0x40, 0x18, 0x88, 0x50, 0x10, 0x55, 0x56, 0x57, 0x41, 0x56 };
     static const unsigned char sig_b26[] = { 0x48, 0x8b, 0xc4, 0x48, 0x89, 0x58, 0x20, 0x44, 0x88, 0x40, 0x18, 0x88, 0x50, 0x10, 0x55, 0x56, 0x57, 0x41, 0x54 };
     bool b26 = IS2026;
-    void *c = menu_controller_of(om);
+    void *c = menu_controller(om);
     // (with the worker detoured its first bytes are our jump; they were checked when the detour went in)
     char *worker = g_turn_worker ? 0 : build_code("adv_opgame.codelib", BV(0x76810, 0x76510, 0x88000, 0x8b3f0), b26 ? sig_b26 : sig_old,
                                                   b26 ? sizeof sig_b26 : sizeof sig_old);
@@ -2518,7 +2487,7 @@ static void start_selected_battle(ObjMan *om)
     static const unsigned char sig[] = { 0x48, 0x89, 0x5c, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20, 0x57, 0x48, 0x83, 0xec, 0x30,
                                          0x48, 0x8b, 0xd9, 0x0f, 0xb6, 0xf2 };
     char *fn = BV(0xf2db0, 0, 0, 0) ? build_code("adv_opgame.codelib", BV(0xf2db0, 0, 0, 0), sig, sizeof sig) : 0;
-    char *c = (char *)menu_controller_of(om);
+    char *c = (char *)menu_controller(om);
     if (!fn || !c || !operation_on_screen(om) || !readable(c + 0x3ed4, 12)) {
         mp_log("test: startbattle - not here (%s)", !fn ? "not this build" : "no operation on screen");
         return;
@@ -2563,7 +2532,7 @@ static void test_map_view(ObjMan *om)
     g_map_view_asked = -1;
     bool pub = g_bi == BUILD_PUBLIC;
     char *fn = build_code("adv_opgame.codelib", BV(0x9a1c0, 0x99e90, 0xafae0, 0xb4c60), pub ? sig_pub : sig, pub ? sizeof sig_pub : sizeof sig);
-    char *c = (char *)menu_controller_of(om);
+    char *c = (char *)menu_controller(om);
     if (!fn || !c || !operation_on_screen(om) || view < 0 || view > 3) {
         mp_log("test: mapview - not here (%s)", !fn ? "unknown game build" : "no operation on screen");
         return;
@@ -2609,7 +2578,7 @@ static void host_map_frame(ObjMan *om, DWORD now)
         return;
     }
     if (g_turn_fix_at) {                                    // the turn has been processed: the command tags go back
-        if (now < g_turn_fix_at) return;
+        if (!due(now, g_turn_fix_at)) return;
         g_turn_fix_at = 0;
         char side[MAX_PATH], file[96], path[MAX_PATH], args[400];
         opsave::Sidecar sidecar;
@@ -2624,10 +2593,7 @@ static void host_map_frame(ObjMan *om, DWORD now)
         mp_log("map: after the turn the host sees %u of the other player's %u battle groups, has identified %u (the game's own scouting)", seen, total, known);
         std::string id = opsave::operation_id(file, opsave::operation_name(save));
         profile_path(path, sizeof path, file);
-        FILE *f = 0;
-        if (id.empty() || fopen_s(&f, path, "wb") || !f) { mp_log("map: cannot write the operation after the turn"); return; }
-        fwrite(save.data(), 1, save.size(), f);
-        fclose(f);
+        if (id.empty() || !write_file(path, save)) { mp_log("map: cannot write the operation after the turn (%lu)", GetLastError()); return; }
         DeleteFileA(side);
         mp_log("map: turn processed with both players' moves; %u formations and groups back with the computer's tags, reloading", n);
         SetEnvironmentVariableA("MP_TURNDONE", "1");
@@ -2675,7 +2641,7 @@ static void host_map_frame(ObjMan *om, DWORD now)
     }
     if (settled && steady) g_battles_seen = battles;
     if (settled && steady && !g_map_given && !g_map_collect && !g_map_restart_at && g_connected && g_peer_lobby_ready &&
-        (!g_share_after || now > g_share_after)) {
+        due(now, g_share_after)) {
         session_map_give(om);
         if (!g_map_given) g_share_after = now + 15000;      // could not be shared now; look again later
     }
@@ -3932,7 +3898,7 @@ static void timer_step_hook(char *ct, float dt, u32 arg)
     static int auto_was = -1;
     if (g_role == ROLE_HOST && multi) {
         if (auto_was < 0) {
-            auto_was = ct[CT_AUTO];
+            auto_was = (unsigned char)ct[CT_AUTO];
             mp_log("clock: the engine's automatic speed control is %s; off while the other player is in the battle", auto_was ? "on" : "off already");
         }
         ct[CT_AUTO] = 0;
@@ -4079,7 +4045,7 @@ static u64 set_selection_hook(void *interf, void *list, u64 a, u64 b, u64 c, cha
     if (log_sel && readable(list, 0x10)) {
         void **items = *(void ***)list;
         u32 n = *(u32 *)((char *)list + 0xc);
-        char names[160] = "";
+        char names[200] = "";
         int at = 0;
         for (u32 i = 0; i < n && i < 4 && n < 4096 && readable(items, (size_t)n * 8) && at < 120; i++)
             if (readable(items[i], sizeof(Object))) at += sprintf_s(names + at, sizeof names - at, " %s", ((Object *)items[i])->full);
@@ -4311,27 +4277,9 @@ static void catch_return_to_operation(void)
     static bool done;
     if (done || g_role != ROLE_JOIN || !g_tactical) return;
     done = true;
-    char *base = (char *)GetModuleHandleA("base_shell.codelib");
-    if (!base) return;
-    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
-    IMAGE_DATA_DIRECTORY &imp = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
-    if (!imp.VirtualAddress) return;
-    for (IMAGE_IMPORT_DESCRIPTOR *d = (IMAGE_IMPORT_DESCRIPTOR *)(base + imp.VirtualAddress); d->Name; d++) {
-        if (_stricmp(base + d->Name, "KERNEL32.dll") || !d->OriginalFirstThunk) continue;
-        IMAGE_THUNK_DATA *names = (IMAGE_THUNK_DATA *)(base + d->OriginalFirstThunk), *slots = (IMAGE_THUNK_DATA *)(base + d->FirstThunk);
-        for (; names->u1.AddressOfData; names++, slots++) {
-            if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) continue;
-            if (strcmp(((IMAGE_IMPORT_BY_NAME *)(base + names->u1.AddressOfData))->Name, "CreateProcessA")) continue;
-            DWORD old;
-            if (!VirtualProtect(&slots->u1.Function, 8, PAGE_READWRITE, &old)) return;
-            g_create_process = (CreateProcessFn)slots->u1.Function;
-            slots->u1.Function = (ULONGLONG)create_process_hook;
-            VirtualProtect(&slots->u1.Function, 8, old, &old);
-            mp_log(GetEnvironmentVariableA("MP_MAP_RETURN", 0, 0) ? "net: when this battle ends the game goes back to this player's operational map"
+    if (patch_import("base_shell.codelib", "KERNEL32.dll", "CreateProcessA", (void *)create_process_hook, (void **)&g_create_process))
+        mp_log(GetEnvironmentVariableA("MP_MAP_RETURN", 0, 0) ? "net: when this battle ends the game goes back to this player's operational map"
                                                                  : "net: when this battle ends the game goes back to the menu (and from there to the host)");
-            return;
-        }
-    }
 }
 
 // ---------------------------------------------------------------- who plays: the player panel's list (ui.cpp)
@@ -4555,11 +4503,10 @@ static void battlefield_name(const char *polygon, char *out, size_t size)
     // (a name from the other game's description: nothing outside the game's data folder)
     if (_strnicmp(dir.c_str(), "data\\", 5) || dir.find("..") != std::string::npos || dir.find(':') != std::string::npos) return;
     std::string folder = dir.substr(dir.find_last_of('\\') + 1);
-    char path[MAX_PATH];
-    sprintf_s(path, "%s\\%s\\local\\%s_text.loc_eng.textpack", g_root, dir.c_str(), folder.c_str());
+    std::string path = std::string(g_root) + "\\" + dir + "\\local\\" + folder + "_text.loc_eng.textpack";
     static const char abc[] = "abcdefghijklmnopqrstuvwxyz";
     std::vector<unsigned char> b;
-    if (read_file(path, b) && b.size() > 4 && !memcmp(b.data(), "AZTX", 4)) {
+    if (read_file(path.c_str(), b) && b.size() > 4 && !memcmp(b.data(), "AZTX", 4)) {
         auto at = std::search(b.begin(), b.end(), abc, abc + sizeof abc);      // (with its terminating zero)
         if (at != b.end()) {
             size_t from = (size_t)(at - b.begin()) + sizeof abc, n = 0;
@@ -5273,7 +5220,7 @@ void session_frame(ObjMan *om)
     host_map_frame(om, now);
     if ((g_role == ROLE_HOST && !g_tactical) || g_map_mode) request_map_pieces(now);
     if (g_role == ROLE_HOST && (!g_tactical || late_force_open())) request_force_pieces(now);
-    if (g_map_restart_at && now >= g_map_restart_at) { g_map_restart_at = 0; host_merge_and_restart(om); }
+    if (g_map_restart_at && due(now, g_map_restart_at)) { g_map_restart_at = 0; host_merge_and_restart(om); }
     if (g_map_mode && g_collect_asked && !g_map_given && operation_on_screen(om)) { g_collect_asked = false; session_map_give(om); }
     if (g_map_mode && !g_scouted) {                          // the other player's map: his own scouting, once it is up
         static DWORD up_since;
@@ -5294,8 +5241,8 @@ void session_frame(ObjMan *om)
         g_end_turn_asked = false;
         if (!g_turn_done && !g_map_given && !g_map_sent) press_next_turn();
     }
-    if (g_map_mode && g_map_battle_at && now >= g_map_battle_at) joiner_into_battle();
-    if (g_map_mode && g_map_reload_at && now >= g_map_reload_at) joiner_reload_map();
+    if (g_map_mode && g_map_battle_at && due(now, g_map_battle_at)) joiner_into_battle();
+    if (g_map_mode && g_map_reload_at && due(now, g_map_reload_at)) joiner_reload_map();
     replace_timer_setters(om);
     if (g_connected && g_tactical) advance_phase(om, now);
     if (g_role == ROLE_JOIN) {
