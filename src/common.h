@@ -182,6 +182,7 @@ void chat_key_open(void);
 void chat_raw_key(unsigned vk, bool make);      // a key from raw input while the line is open (basic_network.cpp)
 void chat_frame(bool focused);
 void chat_received(const ShotRec &s, int ch);
+void chat_note(const char *text);        // a line for this player alone, from the mod
 void chat_test_say(const char *text);
 int chat_lines(const char **out, int max);
 const char *chat_typed(void);
@@ -337,8 +338,13 @@ void fires_report(void);
 // ---- the joining player's orders, carried out by the host's game (orders.cpp)
 #ifdef __cplusplus
 void orders_install(ObjMan *om);
-void orders_received(const ShotRec &s);  // ShotRec.kind 11 / 12
+void orders_received(const ShotRec &s);  // ShotRec.kind 11, 12, 15, 23
+void orders_test_support_cancel(char *divisions);       // tests: this player's last support mission called off
+void shots_test_support_cancel(void);
+void orders_support_as_player(void);    // tests: the next off-map support call counts as this player's (it goes to the host)
 void orders_reset(void);
+void orders_support_step(void);         // before every step of the battle: the support missions of the two games kept together
+void orders_test_support_list(void);
 void orders_report(void);
 void orders_test_move(int index, float dx, float dz);   // tests: this player's n-th squad moves by dx, dz
 void orders_test_where(u32 squad);        // tests: where a squad stands here

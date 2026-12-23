@@ -298,6 +298,370 @@ static void install_aim_hooks(char *ag)
     mp_log("orders: sector, turn and fire-at-ground orders (i_formation slots 21-24) are hooked too");
 }
 
+// ---- Off-map support (a battery, aircraft) called in by the player
+// The support panel does not give an order for it: the interface (adv_interf, 26986554 +0x3ebb0, from the panel's click
+// handler +0x3ed70) calls the divisions manager's fire mission itself, divisions slot 32 (2024 builds: 31):
+//     u32 mission(divisions, squad, u16 flags, u32 shell, int shells, float delay_s)        -> mission number, -1: none
+// with the panel's choices from the squad record (+0x430 shell, +0x434 flags, +0x438, +0x43c) as its arguments, and the
+// target already in the squad record: the strip the guns fire along (+0x1c0 / +0x1d0, two vec4; 2024 builds +0x170 / +0x180)
+// or, for aircraft, the point (+0x100 x, +0x108 z; 2024 +0xb0 / +0xb8). The panel's cancel is divisions slot 33 (2024: 32)
+// with the mission's number (the missions' table: divisions +0x598, 240 bytes each, the squad at +156; 2024 +0x428).
+// A joining game's call ran in that game alone: its rounds were dropped (the host's game fires every side's off-map
+// rounds, shots.cpp) and the host never heard of it - the joining player's artillery never fired.
+// Now the call still runs there (the panel shows the mission as always) and goes to the host as ShotRec kind 23: shooter
+// the squad, ammo the shell, arg6 the shells, pos[0] the delay, flags 1 a cancel (ammo_code: the mission's number in the
+// joining game), weapon the flags, launch the squad record's strip (32 bytes) and the air point (x, z); obj2 the joining
+// game's mission number. The host writes the target into its squad record and makes the same call for a squad of the
+// sender's; it keeps its own mission's number for the sender's cancel.
+// The host answers each call (flags 2: shooter and obj2 as sent, arg6 1 carried out, 0 not): a host without this (MiusPlayer
+// before 2.8.12) says nothing, and then - as when the host's game refuses - the player is told, in the chat's lines, and
+// the mission is taken off his panel again.
+// The missions' progress. A ranging round carries a call back to the divisions manager (the launch's last two arguments: the
+// manager and the mission's number): when it goes off, the fire is corrected and the next round may go (record +52 bit 2:
+// waiting for that). A joining game's rounds are dropped, so its missions stood still after the first one - "firing" for ever
+// on the panel, those behind it never begun, and with ten of them the panel takes no more calls. So the host sends the
+// missions it was asked for when they change (flags 4: obj2 the joining game's number, ammo the state, arg6 the shells left,
+// weapon and ammo_code the record's flags, launch the lines the guns fire along now and the battery's shells, pos[0] when it
+// was over) and the joining game's follow (support_follow): held at "waiting" there, begun and ended by the game's own steps.
+enum { SUPPORT_CALL = 23 };
+#define DIV_VT          BV(0x12e8f8, 0x12e8f8, 0x1de300, 0x1f5d90)    // i_divisions' vtable (adv_game)
+#define DIV_MISSION     BF(31, 32, 32)
+#define DIV_CANCEL      BF(32, 33, 33)
+#define DIV_MISSION_FN  BV(0x79c50, 0x79c50, 0xc9b80, 0xd2cd0)
+#define DIV_CANCEL_FN   BV(0x7a2a0, 0x7a2a0, 0xca380, 0xd36e0)
+#define DIV_FINISH_FN   BV(0x7a410, 0x7a410, 0xca4d0, 0xd3830)
+#define DIV_SQUAD       11                                            // squad record by its id
+#define SQ_STRIP        BF(0x170, 0x1c0, 0x1c0)
+#define SQ_AIR_X        BF(0xb0, 0x100, 0x100)
+#define SQ_AIR_Z        BF(0xb8, 0x108, 0x108)
+#define DIV_MISSIONS    BF(0x428, 0x598, 0x5b8)                       // the records; the numbers in use: a list 0x30 before it
+#define DIV_FINISH      BF(33, 34, 34)                                // (squad): its mission under way is over
+#define SQ_SHELLS       BF(0x26c, 0x2d8, 0x2d8)                       // the battery's shells by kind, 5 of them
+#define SQ_MISSION      BF(0x29c, 0x308, 0x308)                       // the mission under way, -1 none
+// a mission's record. State: 0 waiting for its turn, 1 being worked out, 2 firing, 3 over; type 1: aircraft
+enum { M_STATE = 44, M_TYPE = 48, M_FLAGS = 52, M_LEFT = 60, M_LINES = 80, M_LINES_SIZE = 48, M_TIMER = 144, M_COUNTS = 152,
+       M_SQUAD = 156, M_OVER_AT = 228, M_SIZE = 240, SHELLS_SIZE = 20 };
+typedef u32 (*Mission)(char *div, u32 squad, u64 flags, u32 shell, int shells, float delay);
+typedef char (*Cancel)(char *div, u32 mission);
+static Mission g_mission_orig;
+static Cancel g_cancel_orig;
+static bool g_support_test, g_cancel_test;     // tests: the next call is taken as the player's
+static u32 g_last_mission = 0xffffffffu;        // tests: this player's last mission (in this game)
+struct Called { u32 squad, here; ShotRec told; };
+static std::unordered_map<u64, Called> g_missions;                    // host: (sender, his number) -> the mission here
+static std::unordered_map<u32, ShotRec> g_followed;                   // joining game: mission -> how it stands in the host's game
+static std::vector<Object *> squad_units(u32 squad);
+struct Asked { u32 squad, mission; DWORD at; };
+static std::vector<Asked> g_asked;              // joining game: calls the host has not answered yet
+static bool g_told_old_host;
+
+static bool from_player(void *ret)
+{
+    size_t a = (size_t)ret;
+    return g_interf_base && a >= g_interf_base && a < g_interf_base + g_interf_size;
+}
+
+static char *squad_record(char *div, u32 squad)
+{
+    char *sq = ((char *(*)(char *, u32))(*(void ***)div)[DIV_SQUAD])(div, squad);
+    return readable(sq, SQ_STRIP + 32) ? sq : 0;
+}
+
+static char *divisions(void) { return g_om ? (char *)engine_find(g_om, "i_divisions", "divisions") : 0; }
+
+// The record of a mission that is in use and the squad's own, or 0.
+static char *mission_record(char *div, u32 n, u32 squad)
+{
+    if (!readable(div + DIV_MISSIONS - 0x30, 0x38)) return 0;
+    const u32 *list = *(const u32 **)(div + DIV_MISSIONS - 0x30);
+    u32 count = *(u32 *)(div + DIV_MISSIONS - 0x24);
+    if (!count || count > 4096 || !readable(list, count * 4ull)) return 0;
+    for (u32 i = 0; i < count; i++) {
+        if (list[i] != n) continue;
+        char *rec = *(char **)(div + DIV_MISSIONS) + (u64)M_SIZE * n;
+        return readable(rec, M_SIZE) && !((*(u32 *)(rec + M_SQUAD) ^ squad) & 0x7fffffe0) ? rec : 0;
+    }
+    return 0;
+}
+
+static u32 mission_hook(char *div, u32 squad, u64 flags, u32 shell, int shells, float delay)
+{
+    u32 got = g_mission_orig(div, squad, flags, shell, shells, delay);
+    bool test = g_support_test;
+    g_support_test = false;
+    if (g_applying || !forwarding() || !(test || from_player(_ReturnAddress()))) return got;
+    g_last_mission = got;
+    if (got == 0xffffffffu) { mp_log("support: squad %08x's call was not taken by this game - nothing sent", squad); return got; }
+    char *sq = squad_record(div, squad);
+    ShotRec h = {};
+    h.kind = SUPPORT_CALL;
+    h.shooter = squad;
+    h.weapon = (u32)(flags & 0xffff);
+    h.ammo = shell;
+    h.arg6 = (u32)shells;
+    h.pos[0] = delay;
+    h.obj2 = got;
+    if (sq) {
+        memcpy(h.launch, sq + SQ_STRIP, 32);
+        memcpy(h.launch + 32, sq + SQ_AIR_X, 4);
+        memcpy(h.launch + 36, sq + SQ_AIR_Z, 4);
+        h.has_pos = 1;
+    }
+    shots_queue(h);
+    g_asked.push_back({ squad, got, GetTickCount() });
+    g_followed.erase(got);
+    const float *s = (const float *)h.launch;
+    mp_log("support: squad %08x calls its support (shell %u, %d shells, delay %.0f s, flags %02x, mission %d here; line %.0f %.0f - %.0f %.0f) - sent to the host",
+           squad, shell, shells, delay, (u32)(flags & 0xffff), (int)got, s[0], s[2], s[4], s[6]);
+    return got;
+}
+
+static char cancel_hook(char *div, u32 mission)
+{
+    char r = g_cancel_orig(div, mission);
+    bool test = g_cancel_test;
+    g_cancel_test = false;
+    if (g_applying || !forwarding() || !(test || from_player(_ReturnAddress())) || mission == 0xffffffffu) return r;
+    g_followed.erase(mission);
+    ShotRec h = {};
+    h.kind = SUPPORT_CALL;
+    h.flags = 1;
+    h.ammo_code = mission;
+    shots_queue(h);
+    mp_log("support: mission %u called off here - sent to the host", mission);
+    return r;
+}
+
+static void support_answer(const ShotRec &call, bool done)
+{
+    ShotRec r = {};
+    r.kind = SUPPORT_CALL;
+    r.flags = 2;
+    r.shooter = call.shooter;
+    r.obj2 = call.obj2;
+    r.arg6 = done;
+    shots_queue(r);
+}
+
+// The joining game: a mission the host's game does not carry out goes off the panel, as if the player had called it off.
+static void support_drop(u32 squad, u32 mission)
+{
+    char *div = divisions();
+    g_followed.erase(mission);
+    if (!div || !g_cancel_orig || !mission_record(div, mission, squad)) return;
+    g_applying = true;
+    g_cancel_orig(div, mission);
+    g_applying = false;
+}
+
+// The joining game: the host's answer to a call. (Other joining players' answers come here too: not asked, not looked at.)
+static void support_answered(const ShotRec &s)
+{
+    for (size_t i = 0; i < g_asked.size(); i++) {
+        if (g_asked[i].squad != (u32)s.shooter || g_asked[i].mission != (u32)s.obj2) continue;
+        g_asked.erase(g_asked.begin() + i);
+        mp_log("support: the host's game %s mission %u of squad %08x", s.arg6 ? "carries out" : "could not carry out", (u32)s.obj2, (u32)s.shooter);
+        if (!s.arg6) {
+            chat_note("the host's game could not carry out your support call");
+            support_drop((u32)s.shooter, (u32)s.obj2);
+        }
+        return;
+    }
+}
+
+static void support_unanswered(void)
+{
+    if (!session_connected()) { for (Asked &a : g_asked) a.at = GetTickCount(); return; }
+    for (size_t i = 0; i < g_asked.size(); i++) {
+        if (GetTickCount() - g_asked[i].at < 15000) continue;
+        mp_log("support: no answer from the host's game to mission %u of squad %08x - a MiusPlayer older than 2.8.12?", g_asked[i].mission, g_asked[i].squad);
+        if (!g_told_old_host) chat_note("no answer to your support call - the host needs MiusPlayer 2.8.12 or newer for it");
+        g_told_old_host = true;
+        support_drop(g_asked[i].squad, g_asked[i].mission);
+        g_asked.erase(g_asked.begin() + i--);
+    }
+}
+
+// The host: how the missions it was asked for stand, to the games that asked, whenever that changes.
+static void support_tell(void)
+{
+    char *div = divisions();
+    if (!div) return;
+    for (auto it = g_missions.begin(); it != g_missions.end();) {
+        Called &c = it->second;
+        char *rec = mission_record(div, c.here, c.squad), *sq = rec ? squad_record(div, c.squad) : 0;
+        ShotRec r = {};
+        r.kind = SUPPORT_CALL;
+        r.flags = 4;
+        r.shooter = c.squad;
+        r.obj2 = (u32)it->first;
+        r.ammo = rec ? *(u32 *)(rec + M_STATE) : 3;
+        if (sq && readable(sq + SQ_SHELLS, SHELLS_SIZE)) {
+            r.has_pos = 1;
+            r.arg6 = *(u32 *)(rec + M_LEFT);
+            r.weapon = *(u32 *)(rec + M_FLAGS);
+            r.ammo_code = *(u32 *)(rec + M_COUNTS);
+            if (r.ammo >= 3) r.pos[0] = *(float *)(rec + M_OVER_AT);
+            memcpy(r.launch, rec + M_LINES, M_LINES_SIZE);
+            memcpy(r.launch + M_LINES_SIZE, sq + SQ_SHELLS, SHELLS_SIZE);
+        }
+        if (c.told.ammo < 3 && memcmp(&r, &c.told, sizeof r)) {       // ("over" is told once)
+            c.told = r;
+            shots_queue(r);
+        }
+        if (rec) ++it;
+        else it = g_missions.erase(it);
+    }
+}
+
+// The joining game: its mission brought to where the host's is. False: nothing more to follow.
+static bool support_follow(char *div, u32 n, const ShotRec &s)
+{
+    u32 squad = (u32)s.shooter, there = s.ammo;
+    char *rec = mission_record(div, n, squad), *sq = rec ? squad_record(div, squad) : 0;
+    if (!sq || !readable(sq + SQ_SHELLS, SQ_MISSION + 4 - SQ_SHELLS)) return false;
+    u32 *state = (u32 *)(rec + M_STATE);
+    if (s.has_pos) memcpy(sq + SQ_SHELLS, s.launch + M_LINES_SIZE, SHELLS_SIZE);
+    if (*state == 1 && there == 2) *(float *)(rec + M_TIMER) = 0;     // (worked out: the game's next step begins the fire)
+    if (*state < 3 && there >= 3) {
+        if (*state && *(u32 *)(sq + SQ_MISSION) == n) {
+            g_applying = true;
+            ((void (*)(char *, u32))(*(void ***)div)[DIV_FINISH])(div, squad);
+            g_applying = false;
+        }
+        *state = 3;
+    }
+    if (s.has_pos && *state) {
+        *(u32 *)(rec + M_FLAGS) = s.weapon | (*state < 3 && !*(u32 *)(rec + M_TYPE) ? 4 : 0);
+        *(u32 *)(rec + M_LEFT) = s.arg6;
+        *(u32 *)(rec + M_COUNTS) = s.ammo_code;
+        if (*state >= 2) memcpy(rec + M_LINES, s.launch, M_LINES_SIZE);
+        if (*state >= 3) *(float *)(rec + M_OVER_AT) = s.pos[0];
+    }
+    return *state < 3;
+}
+
+static void support_followed(const ShotRec &s)
+{
+    static const char *const k_state[] = { "waiting", "being worked out", "firing", "over" };
+    char *div = divisions();
+    u32 n = (u32)s.obj2;
+    if (!div || !mission_record(div, n, (u32)s.shooter)) return;
+    auto it = g_followed.find(n);
+    if (it == g_followed.end() || it->second.ammo != s.ammo)
+        mp_log("support: mission %u of squad %08x in the host's game: %s, %d shells left", n, (u32)s.shooter, k_state[s.ammo > 3 ? 3 : s.ammo], (int)s.arg6);
+    g_followed[n] = s;
+}
+
+// Before every step of the battle (from shots_sim_step).
+void orders_support_step(void)
+{
+    if (!g_followed.empty()) {
+        char *div = divisions();
+        for (auto it = g_followed.begin(); it != g_followed.end();) {
+            if (div && support_follow(div, it->first, it->second)) ++it;
+            else it = g_followed.erase(it);
+        }
+    }
+    static DWORD last;
+    if (g_missions.empty() || session_role() != ROLE_HOST || GetTickCount() - last < 500) return;
+    last = GetTickCount();
+    support_tell();
+}
+
+// Tests: "supports" - every mission in use, and the shells its battery has.
+void orders_test_support_list(void)
+{
+    char *div = divisions();
+    u32 count = div && readable(div + DIV_MISSIONS - 0x30, 0x38) ? *(u32 *)(div + DIV_MISSIONS - 0x24) : 0;
+    const u32 *list = count ? *(const u32 **)(div + DIV_MISSIONS - 0x30) : 0;
+    mp_log("test: supports - %u missions", count);
+    if (count > 4096 || !readable(list, count * 4ull)) return;
+    for (u32 i = 0; i < count; i++) {
+        char *rec = *(char **)(div + DIV_MISSIONS) + (u64)M_SIZE * list[i];
+        if (!readable(rec, M_SIZE)) continue;
+        u32 squad = *(u32 *)(rec + M_SQUAD);
+        char *sq = squad_record(div, squad);
+        const u32 *n = sq && readable(sq + SQ_SHELLS, SHELLS_SIZE) ? (const u32 *)(sq + SQ_SHELLS) : 0;
+        mp_log("test: supports - mission %u: squad %08x state %u type %u flags %02x left %d; battery %u %u %u %u %u", list[i], squad, *(u32 *)(rec + M_STATE),
+               *(u32 *)(rec + M_TYPE), *(u32 *)(rec + M_FLAGS) & 0xffff, *(int *)(rec + M_LEFT), n ? n[0] : 0, n ? n[1] : 0, n ? n[2] : 0, n ? n[3] : 0, n ? n[4] : 0);
+    }
+}
+
+// The host: a support call or cancel from the player of the order channel the record came on.
+static void support_received(const ShotRec &s)
+{
+    char *div = divisions();
+    if (!div || !g_mission_orig || !g_cancel_orig) {
+        g_stat_refused++;
+        if (!(s.flags & 1)) support_answer(s, false);
+        return;
+    }
+    u64 sender = (u64)(u32)session_order_sender() << 32;
+    if (s.flags & 1) {
+        auto it = g_missions.find(sender | s.ammo_code);
+        if (it == g_missions.end()) { mp_log("support: the other player called off his mission %u - not one of his here", s.ammo_code); return; }
+        u32 squad = it->second.squad, here = it->second.here;
+        g_missions.erase(it);
+        if (!mission_record(div, here, squad)) {
+            mp_log("support: the other player called off his mission %u - mission %u here is over already", s.ammo_code, here);
+            return;
+        }
+        g_applying = true;
+        g_cancel_orig(div, here);
+        g_applying = false;
+        mp_log("support: the other player called off his mission %u - mission %u (squad %08x) called off here", s.ammo_code, here, squad);
+        return;
+    }
+    u32 squad = (u32)s.shooter;
+    bool his = false;
+    for (Object *o : squad_units(squad)) {
+        u64 key;
+        if (session_unit_key(o, &key) && session_peer_commands(key)) { his = true; break; }
+    }
+    char *sq = squad_record(div, squad);
+    if (!his || !sq) {
+        g_stat_refused++;
+        mp_log("support: the other player's support call for squad %08x refused - %s", squad, !sq ? "no such squad here" : "not a squad of his");
+        support_answer(s, false);
+        return;
+    }
+    if (s.has_pos) {
+        memcpy(sq + SQ_STRIP, s.launch, 32);
+        memcpy(sq + SQ_AIR_X, s.launch + 32, 4);
+        memcpy(sq + SQ_AIR_Z, s.launch + 36, 4);
+    }
+    g_applying = true;
+    u32 got = g_mission_orig(div, squad, s.weapon, s.ammo, (int)s.arg6, s.pos[0]);
+    g_applying = false;
+    support_answer(s, got != 0xffffffffu);
+    if (got != 0xffffffffu && (u32)s.obj2 != 0xffffffffu) {
+        for (auto it = g_missions.begin(); it != g_missions.end();)       // (a number is used again once its mission is gone)
+            if (it->second.here == got) it = g_missions.erase(it); else ++it;
+        g_missions[sender | (u32)s.obj2] = { squad, got };
+    }
+    mp_log("support: the other player's squad %08x calls its support (shell %u, %u shells, delay %.0f s) - mission %d here (%d in his game)",
+           squad, s.ammo, s.arg6, s.pos[0], (int)got, (int)(u32)s.obj2);
+}
+
+// The divisions manager's vtable entries are replaced in place, once each holds the function of this build (checked).
+static void install_support_hooks(char *ag)
+{
+    void **vt = (void **)(ag + DIV_VT);
+    if (!readable(vt + DIV_FINISH, 8) || vt[DIV_MISSION] != ag + DIV_MISSION_FN || vt[DIV_CANCEL] != ag + DIV_CANCEL_FN || vt[DIV_FINISH] != ag + DIV_FINISH_FN) {
+        mp_log("orders: unknown game build - the joining player's off-map support is not sent to the host");
+        return;
+    }
+    DWORD prot;
+    if (!VirtualProtect(vt + DIV_MISSION, 16, PAGE_READWRITE, &prot)) return;
+    g_mission_orig = (Mission)vt[DIV_MISSION];
+    g_cancel_orig = (Cancel)vt[DIV_CANCEL];
+    vt[DIV_MISSION] = (void *)mission_hook;
+    vt[DIV_CANCEL] = (void *)cancel_hook;
+    VirtualProtect(vt + DIV_MISSION, 16, prot, &prot);
+    mp_log("orders: off-map support calls (divisions slots %d, %d) are hooked too", DIV_MISSION, DIV_CANCEL);
+}
+
 void orders_install(ObjMan *om)
 {
     static const unsigned char sig[] = { 0x4c, 0x89, 0x4c, 0x24, 0x20, 0x4c, 0x89, 0x44, 0x24, 0x18,
@@ -328,6 +692,7 @@ void orders_install(ObjMan *om)
     mp_log("orders: %s%s", g_issue ? "the order call is hooked - a joining player's orders are carried out by the host's game" : "could not be hooked",
            g_log ? "; every order is logged" : "");
     install_aim_hooks(ag);
+    install_support_hooks(ag);
 }
 
 // The host carries out a complete slot 21-24 order.
@@ -412,7 +777,12 @@ static void carry_out(const Incoming &in)
 
 void orders_received(const ShotRec &s)
 {
+    if (s.kind == SUPPORT_CALL && (s.flags & 6)) {
+        if (session_role() == ROLE_JOIN) (s.flags & 2) ? support_answered(s) : support_followed(s);
+        return;
+    }
     if (session_role() != ROLE_HOST || !session_host_auth()) return;
+    if (s.kind == SUPPORT_CALL) { support_received(s); return; }
     // (an order's pieces are kept apart by the player they came from: each numbers its own orders)
     u64 serial = s.obj2 ^ ((u64)session_order_sender() << 56);
     if (s.kind == ORDER_HEAD || s.kind == AIM_ORDER) {
@@ -440,7 +810,19 @@ void orders_received(const ShotRec &s)
     }
 }
 
-void orders_reset(void) { g_incoming.clear(); }
+void orders_reset(void) { g_incoming.clear(); g_missions.clear(); g_asked.clear(); g_followed.clear(); }
+
+// Tests: the next off-map support call is taken as the player's own (shots.cpp's "artillery" test command).
+void orders_support_as_player(void) { g_support_test = true; }
+// Tests: "supcancel" - this player's last support mission is called off as the panel does it.
+void orders_test_support_cancel(char *div)
+{
+    if (!div || g_last_mission == 0xffffffffu) { mp_log("test: supcancel - this player has called no support"); return; }
+    g_cancel_test = true;
+    char r = ((Cancel)(*(void ***)div)[DIV_CANCEL])(div, g_last_mission);
+    g_cancel_test = false;
+    mp_log("test: supcancel - mission %u called off here (%d)", g_last_mission, (int)r);
+}
 
 // ---- tests
 // The settings a click on the map gives with a move (logged from one): the engine's order record takes whatever is on the
@@ -699,6 +1081,7 @@ void orders_test_aim(int slot, int index, float dx, float dz, float deg)
 
 void orders_report(void)
 {
+    support_unanswered();
     if (g_stat_sent || g_stat_done || g_stat_refused || g_stat_units_missing || g_stat_units_not_his || g_stat_aim_sent || g_stat_aim_done)
         mp_log("orders: 5 s: %llu sent to the host (%llu sector/turn/ground target), %llu of the other player's carried out here (%llu sector/turn/ground target), "
                "%llu refused; units left out: %llu not here, %llu not his",

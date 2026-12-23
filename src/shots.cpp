@@ -538,7 +538,7 @@ static void extras_in(void)
         if (!x.on) continue;
         session_set_order_sender(c);
         for (const ShotRec &r : in) {
-            if (r.kind == 11 || r.kind == 12 || r.kind == 15) orders_received(r);
+            if (r.kind == 11 || r.kind == 12 || r.kind == 15 || r.kind == 23) orders_received(r);
             else if (r.kind == 20) chat_received(r, c);
         }
         session_set_order_sender(0);
@@ -587,7 +587,7 @@ void shots_idle(void)
     for (const ShotRec &s : g_in) {
         if (s.kind == 8) endgame_received(s);
         else if (s.kind == 10) conditions_received(s);
-        else if (s.kind == 11 || s.kind == 12 || s.kind == 15) orders_received(s);      // (orders are given in a paused battle too)
+        else if (s.kind == 11 || s.kind == 12 || s.kind == 15 || s.kind == 23) orders_received(s);      // (orders are given in a paused battle too)
         else if (s.kind == 13) stats_received(s, g_om);
         else if (s.kind == 17) cells_received(s);       // (the ground as the host holds it, before its end)
         else if (s.kind == 20) chat_received(s, 0);     // (a chat line while paused)
@@ -664,6 +664,8 @@ static void carry_out_flare(const ShotRec &s, ObjMan *om)
 // 1 smoke, 2 illumination (flares). beta26 (9920-byte squad records): the strip +0x1c0 / +0x1d0, +0x1e4, +0x1e0,
 // support +0x318, "has support" +0x448, and the fire mission is slot 32 (adv_game+0xb79b0; a slot was added at 29).
 void shots_test_artillery(int rounds, int kind) { g_test_rounds = rounds > 0 ? rounds : 8; g_test_kind = kind; }
+static bool g_test_supcancel;
+void shots_test_support_cancel(void) { g_test_supcancel = true; }
 
 static void test_artillery(ObjMan *om)
 {
@@ -686,6 +688,7 @@ static void test_artillery(ObjMan *om)
         b[0] = centre[0] - 25; b[1] = 0.1f; b[2] = centre[2]; b[3] = 0.15f;
         sq[BF(0x194, 0x1e4, 0x1e4)] = 1;
         *(u32 *)(sq + BF(0x190, 0x1e0, 0x1e0)) = 0;
+        orders_support_as_player();          // (as the support panel calls it: a joining game sends it to the host)
         u32 got = ((FireMission)vt[BF(31, 32, 32)])(g_divisions, squad, 0, (u32)kind, (u32)rounds, -1.0f);
         mp_log("test: artillery - squad %08x (support %u, side %08x) called %d rounds of kind %d onto %.0f,%.0f: mission %d",
                squad, support, *(u32 *)(sq + 0x60), rounds, kind, centre[0], centre[2], (int)got);
@@ -784,7 +787,13 @@ void shots_sim_step(ObjMan *om)
 {
     fires_sim_step(om);
     g_last_step = GetTickCount();
+    orders_support_step();
     if (g_test_rounds) test_artillery(om);
+    if (g_test_supcancel) {
+        g_test_supcancel = false;
+        if (!g_divisions) g_divisions = (char *)engine_find(om, "i_divisions", "divisions");
+        orders_test_support_cancel(g_divisions);
+    }
     if (g_test_blowup) test_blowup(om);
     if (g_test_mines) test_mines(om);
     if (g_test_flares) test_flares(om);
@@ -798,7 +807,7 @@ void shots_sim_step(ObjMan *om)
         else if (s.kind == 7) hits_received(s);
         else if (s.kind == 8) endgame_received(s);
         else if (s.kind == 10) conditions_received(s);
-        else if (s.kind == 11 || s.kind == 12 || s.kind == 15) orders_received(s);
+        else if (s.kind == 11 || s.kind == 12 || s.kind == 15 || s.kind == 23) orders_received(s);
         else if (s.kind == 13) stats_received(s, om);
         else if (s.kind == 14) fires_received(s, om);
         else if (s.kind == 16) seats_received(s);

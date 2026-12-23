@@ -2,6 +2,20 @@
 
 Every release of MiusPlayer. Both players need the same network version; the launcher keeps the mod up to date.
 
+## 2.8.12 - 2026-12-23 (network 34 - plays with 2.8.9 to 2.8.11)
+- Battles, fixed: the joining player's off-map artillery, called in with the support panel, never came. The panel
+  calls the battery itself instead of giving an order, so the call stayed in the joining player's own game, and the
+  host's game, which fires every side's off-map rounds, never heard of it. The call now goes to the host's game with
+  its target, shells and delay, and that game fires the battery; both players see and hear every round. It works for
+  strikes planned during deployment and for those called in the battle, paused or not, and so does calling one off.
+  (Aircraft called in with the panel go the same way, but that has not been tried yet.)
+- The joining player's support panel shows how his strikes stand in the host's game: being worked out, firing with so
+  many shells left, over. In his own game a strike stopped after its first round and stayed on the panel as "firing"
+  for the rest of the battle; those behind it never began, and after ten of them the panel took no more.
+- BOTH players need 2.8.12 for it. With a host of 2.8.9 to 2.8.11 everything else plays as before and the strike still
+  does not come: a line in the chat now says so, once in a battle, and the strike goes off the panel again. The same
+  when the host's game cannot carry a call out.
+
 ## 2.8.11 - 2026-12-23 (network 34 - plays with 2.8.9 and 2.8.10)
 Nothing changes in how a battle or an operation plays. The mod's code was gone over for faults that show only now and
 then:

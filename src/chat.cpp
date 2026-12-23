@@ -51,6 +51,8 @@ static void add_line(const char *name, const char *text)
     mp_log("chat: %s", l.text);
 }
 
+void chat_note(const char *text) { add_line("MiusPlayer", text); }
+
 static void send_line(const char *raw)
 {
     // (printable characters only, no spaces at the end - a test command's line comes with its line end)

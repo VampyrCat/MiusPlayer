@@ -150,6 +150,9 @@ struct ShotAck { Head h; unsigned epoch, seq; };
 // kind 18: map objects the host's game has damaged (mapobj.cpp; arg6 of them, 60 bytes each in launch);
 // kind 19: a track the host's game broke (vdamage.cpp; shooter the vehicle, ammo the track, arg6 the wheel);
 // kind 20: a chat line (chat.cpp; launch = the sender's name, 24 bytes, then the text, 112);
+// kind 23: the joining player's off-map support called in or called off (orders.cpp support_received: shooter the squad, ammo
+// the shell, arg6 the shells, pos[0] the delay, weapon the flags, launch the squad's target; flags 1 a cancel, ammo_code the mission;
+// flags 2 the host's answer, arg6 1 when it carries the call out; flags 4 how that mission stands in the host's game);
 // kind 7: a hit on a unit of the sending game (hits.cpp); kind 10: a soldier's condition (hits.cpp, launch = float); kind 8: a side leaving the battle, a ceasefire
 // proposed or taken back, the battle over (endgame.cpp; flags says which). launch: the engine's launch record with its pointers blanked - they travel as ammo / weapon /
 // desc3 (the engine's savegame ids of the descriptions, 0xffffffff: none) and shooter / obj2 / obj5 (unit

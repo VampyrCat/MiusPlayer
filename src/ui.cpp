@@ -1497,6 +1497,42 @@ static void draw_ceasefire(void)
 }
 
 // ---------------------------------------------------------------- test support: screenshots of the game's own frame
+// Test command "click <x> <y> [r]": a mouse click (r: the right button) at that place of this game's window, in fractions of
+// its size - for the laptop, where the tests cannot click from outside. Never on another program's window.
+struct TestClick { float x, y; bool right; };
+static DWORD WINAPI test_click_thread(void *arg)
+{
+    TestClick c = *(TestClick *)arg;
+    delete (TestClick *)arg;
+    HWND w = main_window();
+    RECT r;
+    if (!w || !GetWindowRect(w, &r)) return 0;
+    SetForegroundWindow(w);
+    Sleep(300);
+    POINT p = { r.left + (LONG)((r.right - r.left) * c.x), r.top + (LONG)((r.bottom - r.top) * c.y) };
+    if (GetAncestor(WindowFromPoint(p), GA_ROOT) != w) { mp_log("test: click %.3f %.3f skipped - another window is there", c.x, c.y); return 0; }
+    SetCursorPos(p.x, p.y);
+    Sleep(250);
+    mouse_event(MOUSEEVENTF_MOVE, 2, 0, 0, 0);          // a nudge, so raw input sees the move
+    Sleep(120);
+    mouse_event(MOUSEEVENTF_MOVE, (DWORD)-2, 0, 0, 0);
+    Sleep(120);
+    mouse_event(c.right ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+    Sleep(120);
+    mouse_event(c.right ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+    mp_log("test: click %.3f %.3f%s", c.x, c.y, c.right ? " (right)" : "");
+    return 0;
+}
+
+static void test_click(const char *args)
+{
+    TestClick c = {};
+    char button = 0;
+    if (sscanf_s(args, "%f %f %c", &c.x, &c.y, &button, 1) < 2) return;
+    c.right = button == 'r';
+    if (HANDLE t = CreateThread(0, 0, test_click_thread, new TestClick(c), 0, 0)) CloseHandle(t);
+}
+
 // With MP_TEST=1 the module watches for out\mp_cmd_<pid>.txt containing "shot <name>" or "ready" and writes the frame
 // it has just drawn to out\<name>.bmp (half size). Tests use this instead of grabbing the desktop, so they
 // work whatever else is on screen and never capture other windows.
@@ -1568,6 +1604,9 @@ static bool test_shot_request(char *name, size_t room)
     if (!strncmp(line, "demolish ", 9)) { mapobj_test_demolish(atoi(line + 9)); return false; }
     if (!strncmp(line, "blowup", 6)) { shots_test_blowup(atoi(line + 6)); return false; }
     if (!strncmp(line, "mine", 4)) { shots_test_mines(atoi(line + 4)); return false; }
+    if (!strncmp(line, "click ", 6)) { test_click(line + 6); return false; }
+    if (!strncmp(line, "supports", 8)) { orders_test_support_list(); return false; }
+    if (!strncmp(line, "supcancel", 9)) { shots_test_support_cancel(); return false; }
     if (!strncmp(line, "artillery", 9)) { int r = 0, k = 0; sscanf_s(line + 9, "%d %d", &r, &k); shots_test_artillery(r, k); return false; }
     if (!strncmp(line, "dig ", 4)) { int n = 0; float m = 0; if (sscanf_s(line + 4, "%d %f", &n, &m) == 2) trench_test_move(n, m); return false; }
     return sscanf_s(line, "shot %63s", name, (unsigned)room) == 1;
