@@ -585,6 +585,25 @@ static const TechnLists k_techn_b26n = { 0x1988, 0x1994, 0x1998, 0x2050, 0x205c,
 #define ST_TRACK_TOTAL BF(0x1a4, 0x198, 0x198)
 static u64 g_stat_wheel_loads, g_stat_wheel_other;
 static float g_stat_wheel_shift;
+// Units keep the numbers of their particle emitters (i_partsys, adv_render: a number is the emitter's place in the
+// particle system's list - each game's own) in their fields, and the save writes them as numbers. Loaded with the
+// owner's state, a unit here drew its effect through the owner's number: another emitter of this game, or none. The
+// joining game crashed so (the user's operation battle with the laptop hosting, 2026-11-24 22:53, 37 minutes in:
+// adv_render+0x3922d, i_partsys slot 14 - a particle trail - from a wounded soldier's blood trail, emitter 3081, which
+// this game did not have). Where units make them (every "add an emitter" call, i_partsys slot 3, in adv_physic,
+// read in IDA for the four builds with rea_ida\emitter_fields.py; the fields used as numbers by emitter_uses.py):
+//   soldier: wrounds_hu (blood, made when he is wounded), breath_hu, track_hu (footprints)
+//   vehicle: fuel_leak, oil_leak (2026 builds only), and in each of its four fuel records (0x40 bytes) fuel_stream,
+//            fuel_flame, fuel_smoke (+0x28, +0x2c, +0x30)
+//   wheel:   dirt_wh, ext_dirt_wh, dust_wh, water_wh, wrounds_wh (each wheel record)
+// They stay this game's. (Not found as a field, so not kept: smoke_eng, which goes into a list of 20-byte records.)
+struct EmitterFields { unsigned short human[3], techn[2], fuel, wheel[5]; };
+static const EmitterFields k_emit_old  = { { 0x27b8, 0x27c4, 0x27c8 }, { 0x0fe0, 0 }, 0x0ff0, { 0x238, 0x23c, 0x240, 0x244, 0x248 } };
+static const EmitterFields k_emit_b26  = { { 0x46c0, 0x46f8, 0x46fc }, { 0x1590, 0x1594 }, 0x15b0, { 0x23c, 0x240, 0x244, 0x248, 0x24c } };
+static const EmitterFields k_emit_b26n = { { 0x4c00, 0x4c38, 0x4c3c }, { 0x1650, 0x1654 }, 0x1670, { 0x23c, 0x240, 0x244, 0x248, 0x24c } };
+enum { FUEL_RECS = 4, FUEL_REC = 0x40, FUEL_EMIT = 3 };
+static const unsigned short k_fuel_emit[FUEL_EMIT] = { 0x28, 0x2c, 0x30 };
+static u64 g_stat_emit_kept;
 // when each unit last had a state of the other game loaded (GetTickCount), for the joining game's report of
 // units it keeps correcting (session.cpp)
 static std::unordered_map<const Object *, DWORD> g_loaded_at;
@@ -595,6 +614,11 @@ DWORD state_loaded_at(const Object *o)
 }
 void state_wheels_report(void)
 {
+    if (g_stat_emit_kept) {
+        mp_log("state: 5 s: %llu particle emitter numbers of the other game put back to this game's (soldiers' blood, breath and footprints, vehicles' leaks and fuel fires, wheels' dirt and dust)",
+               g_stat_emit_kept);
+        g_stat_emit_kept = 0;
+    }
     if (!g_stat_wheel_loads && !g_stat_wheel_other) return;
     mp_log("state: 5 s: %llu vehicle states loaded with this game's wheels and tracks kept (the loads would have moved a wheel up to %.1f m), %llu with other wheels",
            g_stat_wheel_loads, g_stat_wheel_shift, g_stat_wheel_other);
@@ -695,6 +719,30 @@ int state_load_keep_motion(Object *o, const unsigned char *data, size_t size, bo
             }
     }
 
+    // the particle emitters' numbers (above): this game's, in every phase
+    const EmitterFields &ef = g_bi == BUILD_BETA26N ? k_emit_b26n : IS2026 ? k_emit_b26 : k_emit_old;
+    u32 emit_own[FUEL_RECS * FUEL_EMIT + 3];
+    int emit_n = 0;
+    unsigned short emit_at[FUEL_RECS * FUEL_EMIT + 3];
+    if (human)
+        for (unsigned short f : ef.human) emit_at[emit_n++] = f;
+    if (techn) {
+        for (unsigned short f : ef.techn) if (f) emit_at[emit_n++] = f;
+        for (int r = 0; r < FUEL_RECS; r++)
+            for (unsigned short f : k_fuel_emit) emit_at[emit_n++] = (unsigned short)(ef.fuel + r * FUEL_REC + f);
+    }
+    for (int i = 0; i < emit_n; i++) memcpy(&emit_own[i], (char *)o + emit_at[i], 4);
+    char *emit_wheels = 0;
+    u32 emit_wheels_n = 0;
+    std::vector<u32> wheel_emit;
+    if (techn) {
+        emit_wheels = *(char **)((char *)o + ST_WHEELS);
+        emit_wheels_n = *(u32 *)((char *)o + ST_WHEELS + 0xc);
+        if (emit_wheels_n && emit_wheels_n <= 64 && readable(emit_wheels, (size_t)emit_wheels_n * ST_WHEEL_SIZE))
+            for (u32 i = 0; i < emit_wheels_n; i++)
+                for (unsigned short f : ef.wheel) wheel_emit.push_back(*(u32 *)(emit_wheels + (size_t)i * ST_WHEEL_SIZE + f));
+    }
+
     install_part_guard();
     // beta26: without the guard the parts' handles could not be kept, so no state of the other game is loaded
     // (the 2024 builds always have it: their routine is checked byte for byte like everything else)
@@ -704,6 +752,19 @@ int state_load_keep_motion(Object *o, const unsigned char *data, size_t size, bo
     g_remote_load--;
     g_loaded_at[o] = GetTickCount();
     if (human) memcpy((char *)o + vf.anim, anim, 8);
+    for (int i = 0; i < emit_n; i++)
+        if (memcmp((char *)o + emit_at[i], &emit_own[i], 4)) { memcpy((char *)o + emit_at[i], &emit_own[i], 4); g_stat_emit_kept++; }
+    if (!wheel_emit.empty()) {
+        char *w = *(char **)((char *)o + ST_WHEELS);
+        u32 n = *(u32 *)((char *)o + ST_WHEELS + 0xc);
+        const size_t per = _countof(ef.wheel);
+        if (w == emit_wheels && n == emit_wheels_n && readable(w, (size_t)n * ST_WHEEL_SIZE))
+            for (u32 i = 0; i < n; i++)
+                for (size_t k = 0; k < per; k++) {
+                    u32 *at = (u32 *)(w + (size_t)i * ST_WHEEL_SIZE + ef.wheel[k]);
+                    if (*at != wheel_emit[i * per + k]) { *at = wheel_emit[i * per + k]; g_stat_emit_kept++; }
+                }
+    }
     if (!wheel_copy.empty()) {
         char *w = *(char **)((char *)o + ST_WHEELS);
         u32 n = *(u32 *)((char *)o + ST_WHEELS + 0xc);

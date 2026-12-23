@@ -2,6 +2,14 @@
 
 Every release of MiusPlayer. Both players need the same network version; the launcher keeps the mod up to date.
 
+## 2.8.13 - 2026-12-23 (network 34 - plays with 2.8.9 to 2.8.12)
+- Battles, fixed: the joining player's game could crash in a long battle (seen 37 minutes into an operation battle).
+  With the units' states it took over the numbers of the host's particle effects - a wounded soldier's blood trail,
+  breath and footprints, a vehicle's leaks and fuel fires, the dust and dirt of its wheels - and drew them through
+  effects it did not have. Each game keeps its own now.
+- The joining player needs this version for it; the host should update too, as his game takes over states of the
+  joining player's units during deployment. Nothing else changes.
+
 ## 2.8.12 - 2026-12-23 (network 34 - plays with 2.8.9 to 2.8.11)
 - Battles, fixed: the joining player's off-map artillery, called in with the support panel, never came. The panel
   calls the battery itself instead of giving an order, so the call stayed in the joining player's own game, and the
