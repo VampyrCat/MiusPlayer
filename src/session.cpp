@@ -3183,20 +3183,26 @@ Object *session_unit(u64 key)
 // 2026-12-19) such a crew fell 27-43 m behind it - and from then on, as long as all that holds (let go at 3 m each time, this
 // game's simulation walked him off again and he was put back 3 m at a time). The crew of a gun at their places, and
 // riders, stay as they were. MP_FOLLOW_PLACES=0: never.
+// Before the battle too (2026-12-23; =1: only in the battle, as before). While the players place their units nothing is simulated: the
+// gun is put where its player has it, but nobody moves the crew along with it. The host's game had the joining player's crews at
+// 16384, 16384 (where the computer's units wait during deployment), put them down at places of its own choosing when deployment
+// ended, 300-750 m from their guns, and owned them from then on: they walked across the map to their guns from the battle's first
+// second on (a tester, 2026-12-09 and 12-23: "the units that get placed change positions", guns without their crews). Skirmishes and
+// operation battles had it, prepared missions not. (No seats are told before the battle: both games have them from its description.)
 static bool follow_off_place(u64 key, char *u, float off)
 {
     static int on = -1;
-    if (on < 0) { char v[8]; on = !GetEnvironmentVariableA("MP_FOLLOW_PLACES", v, sizeof v) || atoi(v) != 0; }
+    if (on < 0) { char v[8]; on = GetEnvironmentVariableA("MP_FOLLOW_PLACES", v, sizeof v) ? atoi(v) : 2; }
     if (!on || !SEAT_BODY_OUT) return false;
-    bool was = g_off_place.count(key) != 0;
-    if (!was && (g_phase != 2 || off <= 3.0f)) return false;
-    if (g_phase != 2 || !readable(u + SEAT_BODY_OUT, 1) || !u[SEAT_BODY_OUT]) { if (was) g_off_place.erase(key); return false; }
+    bool was = g_off_place.count(key) != 0, early = g_phase < 2;
+    if (!was && ((early && on < 2) || g_phase > 2 || off <= 3.0f)) return false;
+    if ((early && on < 2) || g_phase > 2 || !readable(u + SEAT_BODY_OUT, 1) || !u[SEAT_BODY_OUT]) { if (was) g_off_place.erase(key); return false; }
     Object *v = *(Object **)(u + SEAT_VEHICLE);
     const float *vl = (const float *)((char *)v + UNIT_LIN);
     u64 vkey, want_v;
     int want_s, why = -1;
     if (!readable(vl, 12) || !unit_key(v, &vkey, 0)) why = 0;
-    else if (!seats_wanted(key, &want_v, &want_s)) why = 1;
+    else if (!seats_wanted(key, &want_v, &want_s)) why = early ? -1 : 1;
     else if (want_v != vkey) why = 2;
     else if (want_s != *(int *)(u + SEAT_STATION)) why = 3;
     if (why >= 0) {

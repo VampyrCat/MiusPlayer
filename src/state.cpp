@@ -292,8 +292,26 @@ static void install_part_guard(void)
 // the host's battle belongs to the operation, its scene has more groups (14 in a Peleshi battle: every
 // unit's handles are 14 groups higher there, the node within the group the same). From the part list of a
 // unit's received state against the unit's own, the groups are paired: the other game's -> this game's.
-struct GroupMap { u32 remote[6], local[6]; int n; bool ok, same; };
+// Guns name no node in their part list: every handle there is 0xffffffff, in both games (2026-12-24). The list says nothing about
+// their numbering then ("none" below), and what the other units' lists say counts for them (g_other_numbering: how many units are
+// numbered differently). Their own group stands in the unit itself (UNIT_NODE, a handle of its model). Before, a gun's state counted
+// as safe whatever the numbering, and every hit on a gun was left out in the joining game ("the part struck could not be found").
+#define UNIT_NODE BF(0, 0, 0x18a0)
+struct GroupMap { u32 remote[6], local[6]; int n; bool ok, same, none; };
 static std::unordered_map<Object *, GroupMap> g_group_maps;
+static int g_other_numbering;
+static void keep_group_map(Object *o, const GroupMap &map)
+{
+    GroupMap &had = g_group_maps[o];
+    g_other_numbering += (map.n && !map.same ? 1 : 0) - (had.n && !had.same ? 1 : 0);
+    had = map;
+}
+static bool names_own_group(Object *o, u32 handle)
+{
+    if (!UNIT_NODE || !readable((char *)o + UNIT_NODE, 4)) return false;
+    u32 own = *(const u32 *)((char *)o + UNIT_NODE);
+    return own != 0xffffffffu && own >> 10 == handle >> 10;
+}
 
 bool state_handles_match(Object *o, const unsigned char *data, size_t size)
 {
@@ -319,7 +337,7 @@ bool state_handles_match(Object *o, const unsigned char *data, size_t size)
     u32 n = (u32)(parts >> 40);
     const unsigned char *rec = data + (size_t)(parts & 0xffffffffffll);
     const char *mine = *(const char **)((char *)o + PARTS);
-    if (n != *(u32 *)((char *)o + PARTS_N)) { g_group_maps[o] = map; return false; }
+    if (n != *(u32 *)((char *)o + PARTS_N)) { keep_group_map(o, map); return false; }
     if (n && !readable(mine, (size_t)n * 0x60)) return false;
     bool equal = true;
     map.ok = true;
@@ -328,6 +346,7 @@ bool state_handles_match(Object *o, const unsigned char *data, size_t size)
         memcpy(&theirs, rec + (size_t)i * 0x4c + 0x40, 4);
         memcpy(&here, mine + (size_t)i * 0x60 + 0x48, 4);
         if (memcmp(rec + (size_t)i * 0x4c + 0x40, mine + (size_t)i * 0x60 + 0x48, 8)) equal = false;
+        if (theirs == 0xffffffffu && here == 0xffffffffu) continue;
         if ((theirs & 0x3ff) != (here & 0x3ff)) map.ok = false;         // another node: not a matter of numbering
         int k = 0;
         while (k < map.n && map.remote[k] != theirs >> 10) k++;
@@ -336,8 +355,9 @@ bool state_handles_match(Object *o, const unsigned char *data, size_t size)
         else map.ok = false;
     }
     map.same = equal;
-    g_group_maps[o] = map;
-    return equal;
+    map.none = n && !map.n;
+    keep_group_map(o, map);
+    return equal && !(map.none && g_other_numbering > 0);
 }
 
 // A handle of this unit in the other game's numbering, made this game's. False: it cannot be told which
@@ -354,13 +374,14 @@ bool state_local_handle(Object *o, u32 *handle)
             if (m.remote[k] == v >> 10) { *handle = m.local[k] << 10 | (v & 0x3ff); return true; }
         return false;
     }
+    if (it != g_group_maps.end() && it->second.none) return it->second.same && !g_other_numbering && names_own_group(o, v);
     // no state of this unit has come yet: the handle is taken as it is if it names one of the unit's own groups
     u32 n = *(u32 *)((char *)o + PARTS_N);
     const char *mine = *(const char **)((char *)o + PARTS);
     if (!n || n > 4096 || !readable(mine, (size_t)n * 0x60)) return false;
     for (u32 i = 0; i < n; i++)
         if (*(const u32 *)(mine + (size_t)i * 0x60 + 0x48) >> 10 == v >> 10) return true;
-    return false;
+    return names_own_group(o, v);
 }
 
 // ---------------------------------------------------------------- a state from a game that numbers handles differently

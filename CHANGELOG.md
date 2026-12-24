@@ -2,6 +2,19 @@
 
 Every release of MiusPlayer. Both players need the same network version; the launcher keeps the mod up to date.
 
+## 2.8.14 - 2026-12-24 (network 34 - plays with 2.8.9 to 2.8.13)
+- Battles, fixed: the joining player's guns were without their crews when the battle began. While the players placed
+  their units, the host's game put the joining player's guns where he had them but left the crews behind; when
+  deployment ended they stood up to several hundred metres away, and from the first second on they walked across the
+  map to their guns. It happened in skirmishes and in operation battles with the players on opposite sides, with every
+  gun that has a crew around it (anti-tank guns, field guns, mortars) and however the units had been placed. The crews
+  now stand by their guns from deployment on, in both games.
+- Battles, fixed: the host's hits on anti-tank and field guns were never carried out in the joining
+  player's game; the damage only came a moment later, with the gun's state. They are carried out like the hits on
+  vehicles now. Only on Steam's current build of the game (27507235).
+- The HOST needs this version for the crews, the joining player for the hits on guns: both should update.
+- The crews: only on Steam's 2026 builds of the game. On the two 2024 builds nothing changes.
+
 ## 2.8.13 - 2026-12-23 (network 34 - plays with 2.8.9 to 2.8.12)
 - Battles, fixed: the joining player's game could crash in a long battle (seen 37 minutes into an operation battle).
   With the units' states it took over the numbers of the host's particle effects - a wounded soldier's blood trail,
